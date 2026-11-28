@@ -64,6 +64,8 @@ internal static partial class PlayerPositionReader {
                     if (protection != 4) Check(plan.SkippedDeviceBytes >= length, "device pages counted in the plan");
                     int read = (int)inspect.Invoke(reader, new object[]{ address, length, pass });
                     Check(read == (protection == 4 ? length : 0), "read cache-modified pages: " + protection);
+                    Check(pass.BufferCopyCalls == 1, "one timed copy for ordinary pages only");
+                    Check(pass.MappedBytesScanned == 0 && pass.MappedCopyTicks == 0, "private memory outside mapped subtotal");
                     Check((bool)readable.Invoke(reader, new object[]{ address, 0x150 }) == (protection == 4),
                         "header cache eligibility: " + protection);
                 } finally { VirtualFree(memory, UIntPtr.Zero, 0x8000); }
@@ -71,6 +73,7 @@ internal static partial class PlayerPositionReader {
         }
     }
     public static void TestDiscovery() {
+        diagnosticClock = Stopwatch.StartNew();
         TestDeviceMemory();
         var regions = new List<Region> {
             new Region { Address = 1000, Size = 24 }, new Region { Address = 2000, Size = 40 }
@@ -104,17 +107,24 @@ internal static partial class PlayerPositionReader {
         Check(pass.SelectPlayer(p => false) == 0 && pass.Count == 0, "all candidates expired");
 
         var loading = new DiscoveryPass(regions);
+        long quarterSecond = (Stopwatch.Frequency + 3) / 4;
         loading.RunSlice(24, () => false, delegate(long start, int count) {
             loading.Defer(1016); loading.Defer(1016);
+            loading.RegionQueryTicks += quarterSecond;
+            loading.RecordCopy(0x20000, count, 2 * quarterSecond);
             return count;
         });
+        DiagnosticStage("slice-finished", loading, sliceMs: 800);
         Check(loading.Count == 0 && loading.Contains(1016), "unready header is retained without counting as a pose");
         Check(loading.SelectPlayer(p => { throw new Exception("validated pending header too early"); }) == 0, "partial pass");
         loading.RunSlice(40, () => false, delegate(long start, int count) {
-            loading.Add(2032); return count;
+            loading.RegionQueryTicks += quarterSecond;
+            loading.RecordCopy(0x40000, count - 1, 2 * quarterSecond);
+            loading.BufferInspectTicks += Stopwatch.Frequency;
+            loading.YieldTicks += quarterSecond;
+            loading.Add(2032); return count - 1;
         });
-        diagnosticClock = Stopwatch.StartNew();
-        DiagnosticStage("slice-finished", loading, sliceMs: 15);
+        DiagnosticStage("slice-finished", loading, sliceMs: 2100, helperCpuMs: 1172);
         Check(loading.SelectPlayer(p => true) == 0 && loading.Count == 2, "newly ready player competes with existing candidate");
         Check(loading.SelectPlayer(p => p == 1016) == 1016, "only the fresh unique player survives");
 
@@ -151,9 +161,16 @@ test('native discovery resumes bounded slices and only selects a fresh unique pl
     const output = execFileSync(executable, [], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
     const statuses = output.trim().split(/\r?\n/).map(line => JSON.parse(line));
     const diagnostic = statuses.pop();
+    const initial = statuses.pop();
+    assert.deepEqual(initial, { type: 'reader-diagnostic', stage: 'slice-finished', helperElapsedMs: initial.helperElapsedMs,
+      plannedRegions: 2, shortReads: 0, failedReads: 0, slowestChunkMs: 0, candidateCount: 0, deferredCount: 1,
+      regionQueryMs: 250, bufferCopyMs: 500, bufferInspectMs: 0, yieldMs: 0, bufferCopyCalls: 1,
+      mappedCopyMs: 0, mappedBytesScanned: 0, bytesScanned: 24, sliceMs: 800 });
     assert.ok(Number.isSafeInteger(diagnostic.helperElapsedMs) && diagnostic.helperElapsedMs >= 0);
     assert.deepEqual(diagnostic, { type: 'reader-diagnostic', stage: 'slice-finished', helperElapsedMs: diagnostic.helperElapsedMs,
-      plannedRegions: 2, shortReads: 0, failedReads: 0, slowestChunkMs: 0, candidateCount: 1, deferredCount: 1, sliceMs: 15 });
+      plannedRegions: 2, shortReads: 0, failedReads: 0, slowestChunkMs: 0, candidateCount: 1, deferredCount: 1,
+      regionQueryMs: 500, bufferCopyMs: 1000, bufferInspectMs: 1000, yieldMs: 250, bufferCopyCalls: 2,
+      mappedCopyMs: 500, mappedBytesScanned: 39, bytesScanned: 63, sliceMs: 2100, helperCpuMs: 1172 });
     assert.deepEqual(statuses.map(s => s.scanProgress), [25, 50, 75]);
     assert.ok(statuses.every(s => s.type === 'status' && s.status === 'searching' && s.scanCompleted === false));
     assert.ok(statuses.every(s => s.plannedScanBytes === 64 && s.skippedDeviceBytes === 65536));

@@ -205,6 +205,22 @@ test('file diagnostics retain native timings and safe failure counters while wit
   }
 });
 
+test('slice timings reach the file logger with only valid numeric counters', () => {
+  const events = [];
+  const { reader, children } = setup({ log: (event, fields) => events.push({ event, ...fields }) });
+  reader.start(123);
+  const fields = { stage: 'slice-finished', sliceMs: 1050, bytesScanned: 4194304, bufferCopyCalls: 4,
+    regionQueryMs: 5, bufferCopyMs: 830, bufferInspectMs: 190, yieldMs: 3, helperCpuMs: 160,
+    mappedCopyMs: 720, mappedBytesScanned: 2097152 };
+  send(children[0], { type: 'reader-diagnostic', ...fields, contents: 'private-value' });
+  send(children[0], { type: 'reader-diagnostic', stage: 'slice-finished', helperCpuMs: -1, bufferCopyMs: 'private-value' });
+  assert.deepEqual(events.filter(row => row.event === 'reader.native-stage'), [
+    { event: 'reader.native-stage', ...fields },
+    { event: 'reader.native-stage', stage: 'slice-finished' },
+  ]);
+  reader.stop();
+});
+
 test('file diagnostics identify the game build once and retain pass counts through repeated scan outcomes', () => {
   const events = [], { reader, children, statuses } = setup({ log: (event, fields) => events.push({ event, ...fields }) });
   reader.start(123); const child = children[0];

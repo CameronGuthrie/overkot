@@ -156,7 +156,7 @@ function createConfig(pkg, options, stage = stageFor(options)) {
     config.appId = 'com.overkot.app.position-diagnostics';
     config.directories.output = path.join(ROOT, 'dist', POSITION_DIAGNOSTICS);
     config.publish = null;
-    config.artifactName = 'overkot-position-diagnostics-${version}.${ext}';
+    config.artifactName = 'overkot-position-diagnostics-${version}-' + require('./bundle').diagnosticRevision() + '.${ext}';
     config.win.target = ['portable'];
     config.extraResources[0].filter = ['overkot-position-reader.exe', 'overkot-mouse-shortcuts.exe'];
     delete config.nsis;

@@ -69,6 +69,19 @@ internal static partial class PlayerPositionReader
         public int PlannedRegions { get { return regions.Count; } }
         public int DeferredCount { get { return pendingHeaders.Count; } }
         public long ShortReads, FailedReads, SlowestChunkMs;
+        // Sum raw timer ticks for the whole pass so sub-millisecond operations count.
+        public long RegionQueryTicks, BufferCopyTicks, BufferInspectTicks, YieldTicks, BufferCopyCalls;
+        public long MappedCopyTicks, MappedBytesScanned;
+        public void RecordCopy(uint regionType, int bytesRead, long durationTicks)
+        {
+            BufferCopyTicks += durationTicks;
+            BufferCopyCalls++;
+            const uint MemMapped = 0x40000;
+            if (regionType == MemMapped) {
+                MappedCopyTicks += durationTicks;
+                MappedBytesScanned += bytesRead;
+            }
+        }
 #endif
         public bool AmbiguousOverflow { get { return Count > MaximumCandidates || pendingHeaders.Count > MaximumPendingHeaders; } }
         public bool Complete { get { return index == regions.Count; } }
@@ -894,14 +907,23 @@ internal static partial class PlayerPositionReader
             // A region can split or change protection while the pass is paused.
             // Check its current boundaries and eligibility before each read.
 #if POSITION_DIAGNOSTICS
-            long started = diagnosticClock == null ? 0 : diagnosticClock.ElapsedMilliseconds;
+            bool measure = diagnosticClock != null;
+            long started = measure ? diagnosticClock.ElapsedMilliseconds : 0;
+            long stepStarted;
 #endif
             long end = address + length;
             int totalRead = 0;
             while (address < end)
             {
                 MemoryRegion info;
-                if (VirtualQueryEx(Handle, new IntPtr(address), out info, new UIntPtr((uint)Marshal.SizeOf<MemoryRegion>())) == UIntPtr.Zero) break;
+#if POSITION_DIAGNOSTICS
+                stepStarted = measure ? Stopwatch.GetTimestamp() : 0;
+#endif
+                UIntPtr queried = VirtualQueryEx(Handle, new IntPtr(address), out info, new UIntPtr((uint)Marshal.SizeOf<MemoryRegion>()));
+#if POSITION_DIAGNOSTICS
+                if (measure) pass.RegionQueryTicks += Stopwatch.GetTimestamp() - stepStarted;
+#endif
+                if (queried == UIntPtr.Zero) break;
                 long start = info.Address.ToInt64();
                 ulong size = info.Size.ToUInt64();
                 if (start < 0 || start > address || size > (ulong)(long.MaxValue - start) || start + (long)size <= address) break;
@@ -909,24 +931,42 @@ internal static partial class PlayerPositionReader
                 if (ClassifyHeap(info) == HeapRegionKind.Eligible)
                 {
                     UIntPtr got;
+#if POSITION_DIAGNOSTICS
+                    stepStarted = measure ? Stopwatch.GetTimestamp() : 0;
+#endif
                     ReadProcessMemory(Handle, new IntPtr(address), scanBuffer, new UIntPtr((uint)span), out got);
+#if POSITION_DIAGNOSTICS
+                    long copyTicks = measure ? Stopwatch.GetTimestamp() - stepStarted : 0;
+#endif
                     int read = (int)Math.Min((ulong)span, got.ToUInt64());
 #if POSITION_DIAGNOSTICS
-                    if (diagnosticClock != null && read < span)
+                    if (measure) pass.RecordCopy(info.Type, read, copyTicks);
+                    if (measure && read < span)
                     {
                         if (read == 0) pass.FailedReads++;
                         else pass.ShortReads++;
                     }
 #endif
                     totalRead += read;
+#if POSITION_DIAGNOSTICS
+                    stepStarted = measure ? Stopwatch.GetTimestamp() : 0;
+#endif
                     Inspect(scanBuffer, read, address, pass);
+#if POSITION_DIAGNOSTICS
+                    if (measure) pass.BufferInspectTicks += Stopwatch.GetTimestamp() - stepStarted;
+#endif
                 }
                 address += span;
             }
+#if POSITION_DIAGNOSTICS
+            stepStarted = measure ? Stopwatch.GetTimestamp() : 0;
+#endif
             Thread.Yield();
 #if POSITION_DIAGNOSTICS
-            if (diagnosticClock != null)
+            if (measure) {
+                pass.YieldTicks += Stopwatch.GetTimestamp() - stepStarted;
                 pass.SlowestChunkMs = Math.Max(pass.SlowestChunkMs, diagnosticClock.ElapsedMilliseconds - started);
+            }
 #endif
             return totalRead;
         }
@@ -942,6 +982,9 @@ internal static partial class PlayerPositionReader
             DiscoveryPass pass = discovery;
             DiagnosticStage("scanning-slice", pass);
             Status("searching", StartTicks, pass.Count, pass.BytesRead, false, pass.Progress, pass);
+#if POSITION_DIAGNOSTICS
+            long? cpuStart = diagnosticClock != null ? HelperCpuTicks() : null;
+#endif
             Stopwatch elapsed = Stopwatch.StartNew();
             long nextStatus = 1000;
             pass.RunSlice(MaximumScanBytes, delegate {
@@ -953,8 +996,12 @@ internal static partial class PlayerPositionReader
                 }
                 return false;
             }, (address, length) => InspectChunk(address, length, pass));
+#if POSITION_DIAGNOSTICS
             // Report totals before final validation clears the deferred candidate set.
-            DiagnosticStage("slice-finished", pass, sliceMs: elapsed.ElapsedMilliseconds);
+            long sliceMs = elapsed.ElapsedMilliseconds;
+            long? cpuTicks = cpuStart.HasValue ? HelperCpuTicks() - cpuStart : null;
+            DiagnosticStage("slice-finished", pass, sliceMs: sliceMs, helperCpuMs: cpuTicks / TimeSpan.TicksPerMillisecond);
+#endif
             player = 0;
             if (pass.Complete)
             {
@@ -1139,9 +1186,19 @@ internal static partial class PlayerPositionReader
         return result + "}";
     }
 
+#if POSITION_DIAGNOSTICS
+    static long? HelperCpuTicks()
+    {
+        try { using (var helper = Process.GetCurrentProcess()) return helper.TotalProcessorTime.Ticks; }
+        catch (Exception) { return null; } // Optional diagnostic on hosts that withhold CPU accounting.
+    }
+
+    static long StopwatchMs(long ticks) { return (long)(1000.0 * ticks / Stopwatch.Frequency); }
+#endif
+
     [Conditional("POSITION_DIAGNOSTICS")]
     static void DiagnosticStage(string stage, DiscoveryPass pass = null, long? sliceMs = null, int? retryMs = null,
-        int? systemErrorCode = null)
+        int? systemErrorCode = null, long? helperCpuMs = null)
     {
 #if POSITION_DIAGNOSTICS
         if (diagnosticClock == null) return;
@@ -1155,8 +1212,18 @@ internal static partial class PlayerPositionReader
                 .Append(",\"slowestChunkMs\":").Append(pass.SlowestChunkMs.ToString(Invariant))
                 .Append(",\"candidateCount\":").Append(pass.Count.ToString(Invariant))
                 .Append(",\"deferredCount\":").Append(pass.DeferredCount.ToString(Invariant));
+            if (stage == "slice-finished")
+                line.Append(",\"regionQueryMs\":").Append(StopwatchMs(pass.RegionQueryTicks).ToString(Invariant))
+                    .Append(",\"bufferCopyMs\":").Append(StopwatchMs(pass.BufferCopyTicks).ToString(Invariant))
+                    .Append(",\"mappedCopyMs\":").Append(StopwatchMs(pass.MappedCopyTicks).ToString(Invariant))
+                    .Append(",\"mappedBytesScanned\":").Append(pass.MappedBytesScanned.ToString(Invariant))
+                    .Append(",\"bufferInspectMs\":").Append(StopwatchMs(pass.BufferInspectTicks).ToString(Invariant))
+                    .Append(",\"yieldMs\":").Append(StopwatchMs(pass.YieldTicks).ToString(Invariant))
+                    .Append(",\"bytesScanned\":").Append(pass.BytesRead.ToString(Invariant))
+                    .Append(",\"bufferCopyCalls\":").Append(pass.BufferCopyCalls.ToString(Invariant));
         }
         if (sliceMs.HasValue) line.Append(",\"sliceMs\":").Append(sliceMs.Value.ToString(Invariant));
+        if (helperCpuMs.HasValue) line.Append(",\"helperCpuMs\":").Append(helperCpuMs.Value.ToString(Invariant));
         if (retryMs.HasValue) line.Append(",\"retryMs\":").Append(retryMs.Value.ToString(Invariant));
         if (systemErrorCode.HasValue) line.Append(",\"systemErrorCode\":").Append(systemErrorCode.Value.ToString(Invariant));
         Console.WriteLine(line.Append('}').ToString());

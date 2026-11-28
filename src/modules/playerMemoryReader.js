@@ -25,7 +25,9 @@ const PASS_BYTE_COUNTS = ['bytesScanned', 'plannedScanBytes', 'skippedDeviceByte
 const DIAGNOSTIC_STAGES = new Set(['opening-process', 'hashing-image', 'validating-profile', 'planning-pass',
   'scanning-slice', 'slice-finished', 'retry-wait', 'system-error']);
 const DIAGNOSTIC_COUNTS = ['helperElapsedMs', 'sliceMs', 'plannedRegions', 'shortReads', 'failedReads',
-  'slowestChunkMs', 'candidateCount', 'deferredCount', 'retryMs', 'systemErrorCode'];
+  'slowestChunkMs', 'candidateCount', 'deferredCount', 'retryMs', 'systemErrorCode', 'bytesScanned',
+  'regionQueryMs', 'bufferCopyMs', 'bufferInspectMs', 'yieldMs', 'bufferCopyCalls', 'helperCpuMs',
+  'mappedCopyMs', 'mappedBytesScanned'];
 const SPAWN_ERRORS = new Set(['ENOENT', 'EACCES', 'EPERM', 'ENOMEM', 'EMFILE', 'ENFILE', 'EAGAIN', 'UNKNOWN']);
 
 function validatedRoots(value, legacy) {

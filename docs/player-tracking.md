@@ -124,8 +124,19 @@ run can still be examined through its last written event. Only selected
 system details, states, counts and timings are written to the file. A run
 stops writing after 32 MiB and records `log.size-limit`.
 
+For a long discovery pass, compare successive `slice-finished` records within
+that pass. The changes in `regionQueryMs`, `bufferCopyMs`, `bufferInspectMs`
+and `yieldMs` show the wall time spent checking regions, copying their bytes,
+examining candidates, and yielding the thread. `bytesScanned` and
+`bufferCopyCalls` also accumulate over the pass. `mappedCopyMs` and
+`mappedBytesScanned` are the portions of copy time and bytes attributed to
+Windows mapped allocations. `sliceMs` covers just the
+latest slice, including loop overhead. When available, `helperCpuMs` gives
+the native reader's CPU time during that slice. It overlaps the wall timings.
+
 Build locally on Windows with `npm run build:position-diagnostics`. The
-portable and its SHA-256 checksum are written to `dist/position-diagnostics/`.
+portable and its SHA-256 checksum are written to `dist/position-diagnostics/`
+with the Git revision in the filename.
 
 Once the active game log identifies Midrath, the overworld maps can show a
 verified position even while Overkot is waiting to identify the account.

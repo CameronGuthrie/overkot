@@ -237,7 +237,7 @@ async function bundle({ outDir = OUT_DIR, channel = STABLE_CHANNEL, packageMetad
   console.log(`[bundle] Done in ${elapsed}s`);
 }
 
-module.exports = { bundle };
+module.exports = { bundle, diagnosticRevision };
 if (require.main === module) bundle().catch(err => {
   console.error('[bundle] FATAL:', err.message);
   process.exit(1);

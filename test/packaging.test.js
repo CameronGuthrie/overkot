@@ -108,7 +108,7 @@ test('position diagnostics packages only its two helpers as a separate local Win
   assert.equal(config.directories.app, path.resolve(__dirname, '../.build/position-diagnostics/app'));
   assert.equal(config.directories.output, path.resolve(__dirname, '../dist/position-diagnostics'));
   assert.equal(config.appId, 'com.overkot.app.position-diagnostics');
-  assert.equal(config.artifactName, 'overkot-position-diagnostics-${version}.${ext}');
+  assert.match(config.artifactName, /^overkot-position-diagnostics-\$\{version\}-(?:[a-f0-9]{4,40}|unknown)\.\$\{ext\}$/);
   assert.equal(config.publish, null);
   assert.deepEqual(config.win.target, ['portable']);
   assert.deepEqual(config.extraResources, [{ from: path.join(config.directories.app, 'bin'), to: 'bin',
