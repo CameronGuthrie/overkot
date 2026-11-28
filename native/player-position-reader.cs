@@ -12,6 +12,11 @@ internal static partial class PlayerPositionReader
 {
     const int MaximumImageBytes = 96 * 1024 * 1024;
     const int ChunkBytes = 1024 * 1024;
+#if !LINUX
+    const int MappedChunkBytes = 32 * ChunkBytes;
+#endif
+    const uint MemMapped = 0x40000;
+    static readonly UIntPtr RegionInfoBytes = new UIntPtr((uint)Marshal.SizeOf<MemoryRegion>());
     const long MaximumScanBytes = 32L * 1024 * 1024 * 1024;
     const int MaximumScanSeconds = 45;
     const uint ReadAccess = 0x0400 | 0x0010;
@@ -49,6 +54,7 @@ internal static partial class PlayerPositionReader
     {
         public long Address;
         public long Size;
+        public uint Type;
     }
 
     // One pass belongs to one verified game process. Keep its work position
@@ -70,13 +76,12 @@ internal static partial class PlayerPositionReader
         public int DeferredCount { get { return pendingHeaders.Count; } }
         public long ShortReads, FailedReads, SlowestChunkMs;
         // Sum raw timer ticks for the whole pass so sub-millisecond operations count.
-        public long RegionQueryTicks, BufferCopyTicks, BufferInspectTicks, YieldTicks, BufferCopyCalls;
+        public long RegionQueryTicks, RegionQueryCalls, BufferCopyTicks, BufferInspectTicks, YieldTicks, BufferCopyCalls;
         public long MappedCopyTicks, MappedBytesScanned;
         public void RecordCopy(uint regionType, int bytesRead, long durationTicks)
         {
             BufferCopyTicks += durationTicks;
             BufferCopyCalls++;
-            const uint MemMapped = 0x40000;
             if (regionType == MemMapped) {
                 MappedCopyTicks += durationTicks;
                 MappedBytesScanned += bytesRead;
@@ -103,7 +108,11 @@ internal static partial class PlayerPositionReader
             while (!Complete && visited - start < byteBudget && !pause())
             {
                 Region region = regions[index];
-                int length = (int)Math.Min(Math.Min(ChunkBytes, byteBudget - (visited - start)), region.Size - offset);
+                int limit = ChunkBytes;
+#if !LINUX
+                if (region.Type == MemMapped) limit = MappedChunkBytes;
+#endif
+                int length = (int)Math.Min(Math.Min(limit, byteBudget - (visited - start)), region.Size - offset);
                 BytesRead += inspect(region.Address + offset, length);
                 visited += length;
                 offset += length;
@@ -392,6 +401,10 @@ internal static partial class PlayerPositionReader
         public readonly string StartTicks;
         readonly byte[] smallBuffer = new byte[256];
         readonly byte[] scanBuffer = new byte[ChunkBytes];
+#if !LINUX
+        byte[] mappedScanBuffer;
+        bool smallBufferOnly;
+#endif
         DiscoveryPass discovery;
         readonly HashSet<long> playerTypes = new HashSet<long>();
         ImageProfile profile;
@@ -497,7 +510,7 @@ internal static partial class PlayerPositionReader
         {
             if (address < 0x10000 || size < 1 || address > long.MaxValue - size) return false;
             MemoryRegion region;
-            if (VirtualQueryEx(Handle, new IntPtr(address), out region, new UIntPtr((uint)Marshal.SizeOf<MemoryRegion>())) == UIntPtr.Zero) return false;
+            if (VirtualQueryEx(Handle, new IntPtr(address), out region, RegionInfoBytes) == UIntPtr.Zero) return false;
             bool permitted = region.State == 0x1000 && (region.Protection & 0x101) == 0 &&
                 (region.Protection & 0xee) != 0 && !UsesDeviceMemory(region);
             if (dynamic) permitted = permitted && (region.Type == 0x20000 || region.Type == 0x40000);
@@ -881,18 +894,17 @@ internal static partial class PlayerPositionReader
             var regions = new List<Region>();
             long skippedDeviceBytes = 0;
             long address = 0x10000;
-            int size = Marshal.SizeOf<MemoryRegion>();
             while (address < 0x7fffffffffff)
             {
                 MemoryRegion info;
-                if (VirtualQueryEx(Handle, new IntPtr(address), out info, new UIntPtr((uint)size)) == UIntPtr.Zero) break;
+                if (VirtualQueryEx(Handle, new IntPtr(address), out info, RegionInfoBytes) == UIntPtr.Zero) break;
                 long start = info.Address.ToInt64();
                 ulong length = info.Size.ToUInt64();
                 if (length == 0 || length > long.MaxValue || start > long.MaxValue - (long)length) break;
                 address = start + (long)length;
                 HeapRegionKind kind = ClassifyHeap(info);
                 if (kind == HeapRegionKind.Device) skippedDeviceBytes += (long)length;
-                if (kind == HeapRegionKind.Eligible) regions.Add(new Region { Address = start, Size = (long)length });
+                if (kind == HeapRegionKind.Eligible) regions.Add(new Region { Address = start, Size = (long)length, Type = info.Type });
             }
             regions.Sort(delegate(Region left, Region right) {
                 int leftGroup = left.Size >= 0x10000 && left.Size <= 8L * 1024 * 1024 ? 0 : left.Size < 0x10000 ? 2 : 1;
@@ -911,30 +923,51 @@ internal static partial class PlayerPositionReader
             long started = measure ? diagnosticClock.ElapsedMilliseconds : 0;
             long stepStarted;
 #endif
-            long end = address + length;
+            long workStart = address, end = address + length;
             int totalRead = 0;
+#if !LINUX
+            if (length > ChunkBytes && mappedScanBuffer == null && !smallBufferOnly)
+            {
+                try { mappedScanBuffer = new byte[MappedChunkBytes]; }
+                catch (OutOfMemoryException) { smallBufferOnly = true; }
+            }
+            bool useMappedBuffer = length > ChunkBytes && mappedScanBuffer != null;
+#endif
             while (address < end)
             {
                 MemoryRegion info;
 #if POSITION_DIAGNOSTICS
                 stepStarted = measure ? Stopwatch.GetTimestamp() : 0;
 #endif
-                UIntPtr queried = VirtualQueryEx(Handle, new IntPtr(address), out info, new UIntPtr((uint)Marshal.SizeOf<MemoryRegion>()));
+                UIntPtr queried = VirtualQueryEx(Handle, new IntPtr(address), out info, RegionInfoBytes);
 #if POSITION_DIAGNOSTICS
-                if (measure) pass.RegionQueryTicks += Stopwatch.GetTimestamp() - stepStarted;
+                if (measure) {
+                    pass.RegionQueryTicks += Stopwatch.GetTimestamp() - stepStarted;
+                    pass.RegionQueryCalls++;
+                }
 #endif
-                if (queried == UIntPtr.Zero) break;
                 long start = info.Address.ToInt64();
                 ulong size = info.Size.ToUInt64();
-                if (start < 0 || start > address || size > (ulong)(long.MaxValue - start) || start + (long)size <= address) break;
+                if (queried == UIntPtr.Zero || start < 0 || start > address || size > (ulong)(long.MaxValue - start) || start + (long)size <= address)
+                {
+                    // A failed query used to end just this 1 MiB unit. Keep scanning
+                    // later units of a larger mapping even if this one disappeared.
+                    address += Math.Min(end - address, ChunkBytes - (address - workStart) % ChunkBytes);
+                    continue;
+                }
                 int span = (int)(Math.Min(end, start + (long)size) - address);
                 if (ClassifyHeap(info) == HeapRegionKind.Eligible)
                 {
+                    byte[] buffer = scanBuffer;
+#if !LINUX
+                    if (useMappedBuffer && info.Type == MemMapped) buffer = mappedScanBuffer;
+#endif
+                    span = Math.Min(span, buffer.Length);
                     UIntPtr got;
 #if POSITION_DIAGNOSTICS
                     stepStarted = measure ? Stopwatch.GetTimestamp() : 0;
 #endif
-                    ReadProcessMemory(Handle, new IntPtr(address), scanBuffer, new UIntPtr((uint)span), out got);
+                    ReadProcessMemory(Handle, new IntPtr(address), buffer, new UIntPtr((uint)span), out got);
 #if POSITION_DIAGNOSTICS
                     long copyTicks = measure ? Stopwatch.GetTimestamp() - stepStarted : 0;
 #endif
@@ -951,9 +984,17 @@ internal static partial class PlayerPositionReader
 #if POSITION_DIAGNOSTICS
                     stepStarted = measure ? Stopwatch.GetTimestamp() : 0;
 #endif
-                    Inspect(scanBuffer, read, address, pass);
+                    Inspect(buffer, read, address, pass);
 #if POSITION_DIAGNOSTICS
                     if (measure) pass.BufferInspectTicks += Stopwatch.GetTimestamp() - stepStarted;
+#endif
+#if !LINUX
+                    if (span > ChunkBytes && read < span)
+                    {
+                        useMappedBuffer = false;
+                        address = RetryWordAddress(address, read);
+                        continue;
+                    }
 #endif
                 }
                 address += span;
@@ -1006,6 +1047,9 @@ internal static partial class PlayerPositionReader
             if (pass.Complete)
             {
                 if (!HasExited()) player = pass.SelectPlayer(delegate(long address) { Pose pose; return TryPose(address, out pose, false); });
+#if !LINUX
+                if (player != 0) mappedScanBuffer = null;
+#endif
                 discovery = null;
             }
             return pass;
@@ -1061,6 +1105,15 @@ internal static partial class PlayerPositionReader
         return ((info.AllocationProtection | info.Protection) & (PageNoCache | PageWriteCombine)) != 0;
 #endif
     }
+
+#if !LINUX
+    static long RetryWordAddress(long start, int read)
+    {
+        // Inspect only consumes full aligned words. If the OS ended a copy
+        // mid-word, read that last fragment again as part of a complete word.
+        return Math.Max(start, (start + read) & ~7L);
+    }
+#endif
 
     enum HeapRegionKind { Other, Eligible, Device }
     static HeapRegionKind ClassifyHeap(MemoryRegion info)
@@ -1214,6 +1267,7 @@ internal static partial class PlayerPositionReader
                 .Append(",\"deferredCount\":").Append(pass.DeferredCount.ToString(Invariant));
             if (stage == "slice-finished")
                 line.Append(",\"regionQueryMs\":").Append(StopwatchMs(pass.RegionQueryTicks).ToString(Invariant))
+                    .Append(",\"regionQueryCalls\":").Append(pass.RegionQueryCalls.ToString(Invariant))
                     .Append(",\"bufferCopyMs\":").Append(StopwatchMs(pass.BufferCopyTicks).ToString(Invariant))
                     .Append(",\"mappedCopyMs\":").Append(StopwatchMs(pass.MappedCopyTicks).ToString(Invariant))
                     .Append(",\"mappedBytesScanned\":").Append(pass.MappedBytesScanned.ToString(Invariant))

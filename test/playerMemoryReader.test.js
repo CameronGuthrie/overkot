@@ -210,7 +210,7 @@ test('slice timings reach the file logger with only valid numeric counters', () 
   const { reader, children } = setup({ log: (event, fields) => events.push({ event, ...fields }) });
   reader.start(123);
   const fields = { stage: 'slice-finished', sliceMs: 1050, bytesScanned: 4194304, bufferCopyCalls: 4,
-    regionQueryMs: 5, bufferCopyMs: 830, bufferInspectMs: 190, yieldMs: 3, helperCpuMs: 160,
+    regionQueryMs: 5, regionQueryCalls: 6, bufferCopyMs: 830, bufferInspectMs: 190, yieldMs: 3, helperCpuMs: 160,
     mappedCopyMs: 720, mappedBytesScanned: 2097152 };
   send(children[0], { type: 'reader-diagnostic', ...fields, contents: 'private-value' });
   send(children[0], { type: 'reader-diagnostic', stage: 'slice-finished', helperCpuMs: -1, bufferCopyMs: 'private-value' });
