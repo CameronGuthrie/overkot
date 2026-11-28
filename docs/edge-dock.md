@@ -40,10 +40,11 @@ Settings → Overlay by selecting the shortcut and pressing a modifier with a ke
 Shift + F1 enables interaction with the launcher bar and with attached and floating
 widgets when click-through is enabled. Returning focus to the game restores
 click-through on the bar and every widget panel. The launcher always requires
-interaction or layout mode, including when widget click-through is disabled. A tray icon can
-restore the overlay when hidden. Minimize uses the same hide state as Shift + F2;
-either the visibility shortcut or the tray restores it. A conflicting shortcut
-is rejected.
+interaction or layout mode, including when widget click-through is disabled.
+Minimize uses the same hide state as Shift + F2. Overkot keeps its system tray
+icon while running, even before Soulframe starts. Choose **Show overlay** from
+the tray menu to open the launcher and interact with it, or **Quit** to exit.
+A conflicting shortcut is rejected.
 
 Widget title strips are removed. Settings → Appearance → Widget outline opacity
 can make card outlines completely invisible, including in High Contrast.

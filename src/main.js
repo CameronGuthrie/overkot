@@ -742,6 +742,7 @@ const mouseShortcuts = createMouseShortcuts({
 });
 
 app.on('will-quit', () => {
+  destroyTray();
   gameDataAccess.dispose();
   releaseKeyboardShortcut(registeredShortcut);
   releaseKeyboardShortcut(registeredVisibilityShortcut);
@@ -1265,12 +1266,11 @@ app.whenReady().then(async () => {
   startAppUpdates();
   startMapTileUpdateCheck();
 
-  // Launch to tray: hide window and show tray icon on startup
   if (config.get('launchToTray', false)) {
     overlayHiddenByUser = true;
     mainWindow.hide();
-    createTray();
   }
+  createTray();
 
   groupFinder.setMainWindow(mainWindow);
   groupFinder.setWidgetWindows(widgetWindows);
@@ -2355,7 +2355,6 @@ function setOverlayHidden(hidden) {
       win._visibleBeforeOverlayHide = win.isVisible();
       win.hide();
     }
-    createTray();
   } else {
     setDockAutoHidden(false);
     if (mainWindow?.isMinimized()) mainWindow.restore();
@@ -2370,7 +2369,6 @@ function setOverlayHidden(hidden) {
     }
     syncWidgetWindows();
     applyGameHiddenState();
-    destroyTray();
   }
   syncAlertVisibility();
 }
@@ -2798,16 +2796,21 @@ function createTray() {
   }
   tray.setToolTip('Overkot');
   updateTrayLanguage();
-  tray.on('click', () => {
-    setOverlayHidden(false);
-  });
+  tray.on('click', showOverlayFromTray);
+}
+
+function showOverlayFromTray() {
+  if (!mainWindow || mainWindow.isDestroyed() || marketShutdownStarted) return;
+  setOverlayHidden(false);
+  if (overlayInteractive) focusOverlay();
+  else toggleOverlayInteraction();
 }
 
 function updateTrayLanguage() {
   if (!tray) return;
   const labels = i18nTranslations[config.get('language', 'en')] || i18nTranslations.en;
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: labels.trayShow || 'Show overlay', click: () => setOverlayHidden(false) },
+    { label: labels.trayShow || 'Show overlay', click: showOverlayFromTray },
     { type: 'separator' },
     { label: labels.trayQuit || 'Quit', click: () => app.quit() },
   ]));
@@ -3737,12 +3740,10 @@ function applyGameHiddenState() {
     && !overlayFocused && Date.now() >= mouseFocusGraceUntil;
   const shouldHide = hideWhenGameClosed || hideWhenNotFocused;
 
-  // When the game is not running, ensure the main overlay can stay visible
-  // (unless intentionally hidden to system tray via hideWhenGameClosed).
+  // Keep the launcher accessible while waiting for the game. Explicit hides
+  // are handled above, and an auto-hidden dock stays at the screen edge.
   if (appStatus === 'waiting' && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible() && !dockAutoHidden) {
-    if (!tray) {
-      mainWindow.showInactive();
-    }
+    mainWindow.showInactive();
   }
 
   // Focus-only mode hides the main overlay while Soulframe is not the foreground window.

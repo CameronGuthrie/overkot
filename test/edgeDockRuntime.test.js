@@ -49,8 +49,6 @@ function visibilityFixture() {
         else win.hide();
       }
     },
-    createTray() { context.tray = {}; calls.push(['tray', 'create']); },
-    destroyTray() { context.tray = null; calls.push(['tray', 'destroy']); },
     registeredVisibilityShortcut: null, visibilityShortcutWarning: '', shortcutCapture: false,
     globalShortcut: {
       register(key, handler) {
@@ -128,8 +126,76 @@ test('showing the overlay restores previously open windows and keeps closed pane
   assert.equal(f.settingsWindow.visible, true);
   assert.equal(f.closedPanel.visible, false);
   assert.equal(f.closedPopout.visible, false);
-  assert.equal(f.context.tray, null);
   assert.deepEqual(f.settings.widgetOpen, { map: true, calendar: false });
+});
+
+test('the tray stays available to open the overlay or quit when Soulframe is closed', () => {
+  for (const launchToTray of [false, true]) {
+    const f = visibilityFixture();
+    const icons = [];
+    let quits = 0;
+    f.settings.launchToTray = launchToTray;
+    Object.assign(f.context, {
+      path, __dirname: path.join(__dirname, '../src'), appStatus: 'waiting', gameFocusedActive: false,
+      app: { quit() { quits++; } }, i18nTranslations: { en: {} },
+      nativeImage: { createFromPath: icon => ({ isEmpty: () => !fs.existsSync(icon) }) },
+      Menu: { buildFromTemplate: items => items }, Tray: class extends EventEmitter {
+        constructor() { super(); icons.push(this); }
+        setToolTip(label) { this.tooltip = label; }
+        setContextMenu(menu) { this.menu = menu; }
+        destroy() { this.destroyed = true; }
+      },
+      createMainWindow() {}, startAppUpdates() {}, startMapTileUpdateCheck() {},
+      dockKeyboardActive: false, overlayFocusRequestedAt: 0, focusReminder: null, marketShutdownStarted: false,
+      launchFocusChordUsed: false, scheduleAppTutorial() {}, applyOverlayMousePolicy() {}, raiseAlertWindows() {},
+    });
+    Object.assign(f.rail, {
+      show() { this.visible = true; }, focus() { this.focused = true; }, blur() { this.focused = false; },
+    });
+    for (const win of f.context.BrowserWindow.getAllWindows()) {
+      win.isFocused = () => win.focused;
+      win.moveTop = () => {};
+    }
+    loadFunctions(f.context, 'function focusOverlay()', 'function closeWithoutChangingFocus(');
+    loadFunctions(f.context, '// ─── System tray', '// ─── IPC handlers');
+    loadFunctions(f.context, '  createMainWindow();', '  groupFinder.setMainWindow(mainWindow);');
+
+    assert.equal(icons.length, 1);
+    const [icon] = icons;
+    assert.equal(icon.tooltip, 'Overkot');
+    f.rail.hide();
+    f.context.dockAutoHidden = true;
+    f.run('applyGameHiddenState()');
+    assert.equal(f.rail.visible, false);
+    assert.equal(f.context.tray, icon, 'The tray remains available with the dock auto-hidden');
+    f.context.dockAutoHidden = false;
+    f.run('applyGameHiddenState()');
+    assert.equal(f.rail.visible, !launchToTray, 'Waiting for the game only leaves the rail hidden on an intentional tray launch');
+    if (!launchToTray) {
+      f.context.registeredShortcut = 'Shift+F1';
+      f.run("dispatchOverlayShortcut('Shift+F1')");
+      assert.equal(f.context.overlayInteractive, true, 'The interaction shortcut works before the game starts');
+      assert.equal(f.rail.focused, true);
+      f.run('setOverlayHidden(true)');
+    }
+    icon.menu.find(item => item.label === 'Show overlay').click();
+    assert.equal(f.rail.visible, true);
+    assert.equal(f.rail.focused, true);
+    assert.equal(f.context.overlayInteractive, true);
+    icon.emit('click');
+    assert.equal(f.context.overlayInteractive, true, 'Showing an interactive overlay a second time keeps it interactive');
+    f.run('setOverlayHidden(true)');
+    assert.equal(f.rail.visible, false);
+    icon.emit('click');
+    assert.equal(f.rail.visible, true);
+    assert.equal(f.rail.focused, true);
+    f.run('setOverlayHidden(true)');
+    assert.equal(f.context.tray, icon);
+    assert.equal(icon.destroyed, undefined);
+    assert.equal(icons.length, 1);
+    icon.menu.find(item => item.label === 'Quit').click();
+    assert.equal(quits, 1, 'Quit uses the app shutdown path while the overlay is hidden');
+  }
 });
 
 test('manual reveal still obeys focus-only visibility after the user returns to another application', () => {
