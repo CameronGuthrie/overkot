@@ -91,6 +91,12 @@ allocations marked as noncached or write-combined are excluded. If a player
 object is present while its avatar or camera is still loading, the reader
 checks it again at the end of the pass before deciding whether to retry.
 
+On Windows, the reader checks large eligible mapped regions in blocks of up
+to 32 MiB. This reduces repeated Windows queries about the same region.
+Each copy stays within the planned range and the currently verified page
+boundaries. If a large copy is incomplete, the reader goes back to checking
+the remaining range in blocks of up to 1 MiB.
+
 For a slow search, select **Copy tracking report** under **Settings → Overlay →
 Player location** while the percentage is moving. Two reports about 15 seconds
 apart show the change in bytes read, progress, and completed passes. Each report
