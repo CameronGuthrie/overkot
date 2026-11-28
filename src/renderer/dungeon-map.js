@@ -9,6 +9,7 @@ window.DungeonMapWidget = {
     let interactionActive = false, interactionRevision = 0;
     let location = null, lastPlayerLocation = null, sceneKey = '', paths = [], active = !autoSwitch, pendingFit = false;
     const compact = followPlayer && !overlay;
+    let reportMarkerDrawn = api?.reportPlayerMarkerDrawn;
     const progressiveReveal = () => settings.dungeonMapProgressiveReveal !== false;
     const playerFollowView = () => compact && progressiveReveal();
     let following = playerFollowView(), playerZoomFactor = 1;
@@ -273,8 +274,12 @@ window.DungeonMapWidget = {
         });
         const [x, y] = screenPoint([location.position.x, location.position.z]);
         const motion = headingMotion?.sample() || { heading: location.heading, animating: false };
-        window.MapAppearance.drawPlayerMarker(context, { x, y, heading: motion.heading,
+        const painted = window.MapAppearance.drawPlayerMarker(context, { x, y, heading: motion.heading,
           color: window.MapAppearance.playerColor(settings), outlineColor: window.MapAppearance.playerOutlineColor(settings) });
+        if (reportMarkerDrawn && painted && x >= 0 && x < width && y >= 0 && y < height) {
+          reportMarkerDrawn(overlay ? 'dungeon-overlay' : 'dungeon-minimap', 'pin');
+          reportMarkerDrawn = null;
+        }
         if (motion.animating) schedule(false);
       }
     }

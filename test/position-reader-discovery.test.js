@@ -113,6 +113,8 @@ internal static partial class PlayerPositionReader {
         loading.RunSlice(40, () => false, delegate(long start, int count) {
             loading.Add(2032); return count;
         });
+        diagnosticClock = Stopwatch.StartNew();
+        DiagnosticStage("slice-finished", loading, sliceMs: 15);
         Check(loading.SelectPlayer(p => true) == 0 && loading.Count == 2, "newly ready player competes with existing candidate");
         Check(loading.SelectPlayer(p => p == 1016) == 1016, "only the fresh unique player survives");
 
@@ -143,11 +145,15 @@ test('native discovery resumes bounded slices and only selects a fresh unique pl
     const source = path.join(dir, 'discovery.cs'), executable = path.join(dir, 'discovery.exe');
     fs.writeFileSync(source, harness);
     const compiler = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
-    execFileSync(compiler, ['/nologo', '/unsafe+', '/platform:x64', '/main:DiscoveryTests', `/out:${executable}`,
+    execFileSync(compiler, ['/nologo', '/unsafe+', '/platform:x64', '/define:POSITION_DIAGNOSTICS', '/main:DiscoveryTests', `/out:${executable}`,
       path.join(root, 'native', 'player-position-reader.cs'), path.join(root, 'native', 'world-drop-shiny.cs'), source],
     { windowsHide: true, stdio: 'pipe' });
     const output = execFileSync(executable, [], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
     const statuses = output.trim().split(/\r?\n/).map(line => JSON.parse(line));
+    const diagnostic = statuses.pop();
+    assert.ok(Number.isSafeInteger(diagnostic.helperElapsedMs) && diagnostic.helperElapsedMs >= 0);
+    assert.deepEqual(diagnostic, { type: 'reader-diagnostic', stage: 'slice-finished', helperElapsedMs: diagnostic.helperElapsedMs,
+      plannedRegions: 2, shortReads: 0, failedReads: 0, slowestChunkMs: 0, candidateCount: 1, deferredCount: 1, sliceMs: 15 });
     assert.deepEqual(statuses.map(s => s.scanProgress), [25, 50, 75]);
     assert.ok(statuses.every(s => s.type === 'status' && s.status === 'searching' && s.scanCompleted === false));
     assert.ok(statuses.every(s => s.plannedScanBytes === 64 && s.skippedDeviceBytes === 65536));

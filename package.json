@@ -33,6 +33,7 @@
     "build:bundle:no-obfuscate": "node scripts/build.js",
     "build:no-obfuscate": "node scripts/build.js",
     "build:portable": "node scripts/build.js --portable",
+    "build:position-diagnostics": "node scripts/build.js --win --portable --position-diagnostics",
     "build:portable:no-obfuscate": "node scripts/build.js --portable",
     "build:portable:fast": "node scripts/build.js --portable --fast",
     "build:beta:portable": "node scripts/build.js --win --portable --beta",

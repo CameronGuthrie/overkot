@@ -17,6 +17,10 @@ internal static partial class PlayerPositionReader
     const uint ReadAccess = 0x0400 | 0x0010;
     static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     static string activeHash;
+#if POSITION_DIAGNOSTICS
+    // Probe output has a separate protocol.
+    static Stopwatch diagnosticClock;
+#endif
 
 #if !LINUX
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -61,6 +65,11 @@ internal static partial class PlayerPositionReader
         long offset, visited;
         public long BytesRead { get; private set; }
         public int Count { get { return candidates.Count; } }
+#if POSITION_DIAGNOSTICS
+        public int PlannedRegions { get { return regions.Count; } }
+        public int DeferredCount { get { return pendingHeaders.Count; } }
+        public long ShortReads, FailedReads, SlowestChunkMs;
+#endif
         public bool AmbiguousOverflow { get { return Count > MaximumCandidates || pendingHeaders.Count > MaximumPendingHeaders; } }
         public bool Complete { get { return index == regions.Count; } }
         public int? Progress { get { return PlannedScanBytes == 0 ? (int?)null : (int)Math.Min(99, visited * 100 / PlannedScanBytes); } }
@@ -884,6 +893,9 @@ internal static partial class PlayerPositionReader
         {
             // A region can split or change protection while the pass is paused.
             // Check its current boundaries and eligibility before each read.
+#if POSITION_DIAGNOSTICS
+            long started = diagnosticClock == null ? 0 : diagnosticClock.ElapsedMilliseconds;
+#endif
             long end = address + length;
             int totalRead = 0;
             while (address < end)
@@ -899,12 +911,23 @@ internal static partial class PlayerPositionReader
                     UIntPtr got;
                     ReadProcessMemory(Handle, new IntPtr(address), scanBuffer, new UIntPtr((uint)span), out got);
                     int read = (int)Math.Min((ulong)span, got.ToUInt64());
+#if POSITION_DIAGNOSTICS
+                    if (diagnosticClock != null && read < span)
+                    {
+                        if (read == 0) pass.FailedReads++;
+                        else pass.ShortReads++;
+                    }
+#endif
                     totalRead += read;
                     Inspect(scanBuffer, read, address, pass);
                 }
                 address += span;
             }
             Thread.Yield();
+#if POSITION_DIAGNOSTICS
+            if (diagnosticClock != null)
+                pass.SlowestChunkMs = Math.Max(pass.SlowestChunkMs, diagnosticClock.ElapsedMilliseconds - started);
+#endif
             return totalRead;
         }
 
@@ -912,10 +935,12 @@ internal static partial class PlayerPositionReader
         {
             if (discovery == null)
             {
+                DiagnosticStage("planning-pass");
                 if (!Probe) Console.WriteLine("{\"type\":\"phase\",\"phase\":\"enumerating-regions\"}");
                 discovery = PlanDiscovery();
             }
             DiscoveryPass pass = discovery;
+            DiagnosticStage("scanning-slice", pass);
             Status("searching", StartTicks, pass.Count, pass.BytesRead, false, pass.Progress, pass);
             Stopwatch elapsed = Stopwatch.StartNew();
             long nextStatus = 1000;
@@ -928,6 +953,8 @@ internal static partial class PlayerPositionReader
                 }
                 return false;
             }, (address, length) => InspectChunk(address, length, pass));
+            // Report totals before final validation clears the deferred candidate set.
+            DiagnosticStage("slice-finished", pass, sliceMs: elapsed.ElapsedMilliseconds);
             player = 0;
             if (pass.Complete)
             {
@@ -1112,6 +1139,31 @@ internal static partial class PlayerPositionReader
         return result + "}";
     }
 
+    [Conditional("POSITION_DIAGNOSTICS")]
+    static void DiagnosticStage(string stage, DiscoveryPass pass = null, long? sliceMs = null, int? retryMs = null,
+        int? systemErrorCode = null)
+    {
+#if POSITION_DIAGNOSTICS
+        if (diagnosticClock == null) return;
+        var line = new System.Text.StringBuilder("{\"type\":\"reader-diagnostic\",\"stage\":\"");
+        line.Append(stage).Append("\",\"helperElapsedMs\":").Append(diagnosticClock.ElapsedMilliseconds.ToString(Invariant));
+        if (pass != null)
+        {
+            line.Append(",\"plannedRegions\":").Append(pass.PlannedRegions.ToString(Invariant))
+                .Append(",\"shortReads\":").Append(pass.ShortReads.ToString(Invariant))
+                .Append(",\"failedReads\":").Append(pass.FailedReads.ToString(Invariant))
+                .Append(",\"slowestChunkMs\":").Append(pass.SlowestChunkMs.ToString(Invariant))
+                .Append(",\"candidateCount\":").Append(pass.Count.ToString(Invariant))
+                .Append(",\"deferredCount\":").Append(pass.DeferredCount.ToString(Invariant));
+        }
+        if (sliceMs.HasValue) line.Append(",\"sliceMs\":").Append(sliceMs.Value.ToString(Invariant));
+        if (retryMs.HasValue) line.Append(",\"retryMs\":").Append(retryMs.Value.ToString(Invariant));
+        if (systemErrorCode.HasValue) line.Append(",\"systemErrorCode\":").Append(systemErrorCode.Value.ToString(Invariant));
+        Console.WriteLine(line.Append('}').ToString());
+        Console.Out.Flush();
+#endif
+    }
+
     static void Status(string status, string ticks, int candidates, long scanned, bool completed, int? progress = null, DiscoveryPass pass = null)
     {
         string plan = "";
@@ -1221,6 +1273,10 @@ internal static partial class PlayerPositionReader
         if (pid <= 0) { Status("invalid-arguments", "", 0, 0, false); return 2; }
         try
         {
+#if POSITION_DIAGNOSTICS && !LINUX
+            if (!probe) diagnosticClock = Stopwatch.StartNew();
+            DiagnosticStage("opening-process");
+#endif
 #if LINUX
             using (LinuxTarget target = LinuxTarget.Open(pid))
 #endif
@@ -1241,11 +1297,13 @@ internal static partial class PlayerPositionReader
                     { Status("wrong-process", "", 0, 0, false); return 2; }
                     if (reader.ModuleImageSize < 4096 || reader.ModuleImageSize > MaximumImageBytes)
                     { Status("unsupported-build", "", 0, 0, false); return 3; }
+                    DiagnosticStage("hashing-image");
                     using (var stream = File.OpenRead(reader.ImagePath))
                     using (var algorithm = SHA256.Create())
                         activeHash = BitConverter.ToString(algorithm.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
 #endif
                     reader.Probe = probe;
+                    DiagnosticStage("validating-profile");
                     if (!reader.ValidateProfile()) { Status("profile-mismatch", reader.StartTicks, 0, 0, false); return 3; }
                     var rootRefresh = new RootRefreshGate();
                     var rootClock = Stopwatch.StartNew();
@@ -1272,7 +1330,9 @@ internal static partial class PlayerPositionReader
                                 if (probe) return 4;
                                 // A complete miss is common at the login screen. Give a
                                 // newly spawned avatar a prompt retry, then limit repeat scans.
-                                Thread.Sleep(pass.Complete ? retryDelay : 1000);
+                                int waitMs = pass.Complete ? retryDelay : 1000;
+                                DiagnosticStage("retry-wait", retryMs: waitMs);
+                                Thread.Sleep(waitMs);
                                 if (pass.Complete) retryDelay = Math.Min(retryDelay * 2, 10000);
                                 continue;
                             }
@@ -1320,6 +1380,7 @@ internal static partial class PlayerPositionReader
 #if !LINUX
         catch (System.ComponentModel.Win32Exception error)
         {
+            DiagnosticStage("system-error", systemErrorCode: error.NativeErrorCode);
             bool denied = error.NativeErrorCode == 5;
             Status(denied ? "permission-denied" : "scan-failed", "", 0, 0, false);
             return denied ? 5 : 4;

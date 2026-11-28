@@ -7,6 +7,21 @@
 
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, globalShortcut, session, protocol } = require('electron');
 const path = require('path');
+const positionLog = require('./modules/positionDiagnostics');
+const POSITION_DIAGNOSTICS = typeof __OVERKOT_POSITION_DIAGNOSTICS__ !== 'undefined' && __OVERKOT_POSITION_DIAGNOSTICS__;
+let stopSystemSamples;
+if (POSITION_DIAGNOSTICS) {
+  positionLog.openDiagnostics({ version: app.getVersion(), revision: __OVERKOT_DIAGNOSTIC_REVISION__,
+    onError: code => app.whenReady().then(() => require('electron').dialog.showErrorBox('Overkot position diagnostics',
+      `The position log could not be written (${code}). Move the portable EXE to a writable folder with free space and run it again.`)) });
+  app.on('render-process-gone', (_event, _contents, { reason, exitCode }) => {
+    positionLog.logEvent('renderer.exited', { reason, exitCode });
+  });
+  app.on('browser-window-created', (_event, win) => {
+    win.on('unresponsive', () => positionLog.logEvent('renderer.unresponsive'));
+    win.on('responsive', () => positionLog.logEvent('renderer.responsive'));
+  });
+}
 const { services } = require('./modules/serviceConfig');
 const { IS_BETA, TITLE_TRACKER_ENABLED } = require('./modules/buildChannel');
 const { normalizeTitleTrackerPreferences, normalizeTemperTrackerPreferences } = require('./modules/trackerPreferences');
@@ -182,7 +197,7 @@ market.on('remember-changed', remember => {
   }
 });
 const DEBUG = process.argv.includes('--log');
-const usage = new UsageAnalytics({ enabled: !!services.usageFirebase && app.isPackaged && !IS_BETA, directory: serviceDirectory,
+const usage = new UsageAnalytics({ enabled: !!services.usageFirebase && app.isPackaged && !IS_BETA && !POSITION_DIAGNOSTICS, directory: serviceDirectory,
   version: CURRENT_VERSION, send: sendUsage,
   isActive: () => BrowserWindow.getAllWindows().some(win => !win.isDestroyed() && win.isVisible() && win.isFocused()),
 });
@@ -773,7 +788,9 @@ app.on('before-quit', event => {
   }
   marketAccount.dispose();
   playerTracking.stop();
-  Promise.allSettled([market.dispose(), avakotAccount.dispose(), playerTracking.flush()]).then(finishMarketShutdown, finishMarketShutdown);
+  stopSystemSamples?.();
+  Promise.allSettled([market.dispose(), avakotAccount.dispose(), playerTracking.flush(), positionLog.closeDiagnostics()])
+    .then(finishMarketShutdown, finishMarketShutdown);
 });
 
 function registerOverlayShortcut() {
@@ -1196,6 +1213,13 @@ protocol.registerSchemesAsPrivileged([
 app.whenReady().then(async () => {
   gamePaths = createGamePathResolver({ getConfig: () => config.getAll(), picturesPath: app.getPath('pictures') });
   setGamePathResolver(gamePaths);
+  if (POSITION_DIAGNOSTICS) {
+    const settings = { trackingEnabled: !!playerTracking.enabled, customGameLog: !!config.get('eeLogPath') };
+    positionLog.logEvent('app.ready', settings);
+    stopSystemSamples = positionLog.startSystemSamples(() => ({
+      connectionStatus: appStatus, trackingEnabled: !!playerTracking.enabled, ...dungeonWatcher?.getReadDiagnostics(),
+    }));
+  }
   screenshotWatcher.configureScreenshotPaths(gamePaths);
   usage.start();
   void avakotAccount.initialize();
@@ -1312,7 +1336,7 @@ app.on('window-all-closed', () => {
 
 // App updates run after the overlay opens, including when launched to tray.
 function startAppUpdates() {
-  const supported = !!services.releases && !IS_BETA && app.isPackaged && process.platform === 'win32' &&
+  const supported = !!services.releases && !IS_BETA && !POSITION_DIAGNOSTICS && app.isPackaged && process.platform === 'win32' &&
     !process.env.PORTABLE_EXECUTABLE_FILE &&
     require('fs').existsSync(path.join(process.resourcesPath, 'app-update.yml'));
   updater = new Updater({ supported,
@@ -2826,8 +2850,24 @@ function destroyTray() {
 const { TRANSLATIONS: i18nTranslations, LANGUAGES: i18nLanguages } = require('./modules/localization');
 ipcMain.on('get-i18n', (event) => {
   event.returnValue = { translations: i18nTranslations, languages: i18nLanguages, titleTrackerEnabled: TITLE_TRACKER_ENABLED,
+    positionDiagnostics: POSITION_DIAGNOSTICS && positionLog.isLogging(),
     wikiAvailable: !!services.wikiWebsite, buildWebsiteHost: services.buildWebsite ? new URL(services.buildWebsite).host : '' };
 });
+
+if (POSITION_DIAGNOSTICS) {
+  const drawnByFrame = new WeakMap();
+  ipcMain.on('position-diagnostics:marker-drawn', (event, map, marker) => {
+    const frame = event.senderFrame;
+    if (!frame || !['minimap', 'expanded-map', 'dungeon-minimap', 'dungeon-overlay'].includes(map)
+      || !['pin', 'edge'].includes(marker)) return;
+    const seen = drawnByFrame.get(frame) || new Set();
+    const key = map + '/' + marker;
+    if (seen.has(key)) return;
+    seen.add(key);
+    drawnByFrame.set(frame, seen);
+    positionLog.logEvent('renderer.first-marker', { map, marker });
+  });
+}
 
 ipcMain.on('updates:open', () => { createUpdateWindow(); void updater?.check(); });
 ipcMain.handle('updates:state', () => updater?.snapshot() || { phase: 'unsupported', currentVersion: CURRENT_VERSION });
@@ -3403,7 +3443,7 @@ async function startBackgroundLoop() {
   }
   detector = new ProcessDetector(DEBUG);
   const logWatcher = new LogWatcher(DEBUG);
-  const scanner = new MemoryScanner(DEBUG);
+  const scanner = POSITION_DIAGNOSTICS ? null : new MemoryScanner(DEBUG);
   const groupIdentity = new GroupFinderIdentity({ service: groupFinder, log: message => log('GF', message) });
   app.once('will-quit', () => groupIdentity.stopWatching());
 
@@ -3468,6 +3508,7 @@ async function startBackgroundLoop() {
     setStatus('waiting');
     const pid = await detector.waitForProcess();
     const processObservedAt = Date.now();
+    if (POSITION_DIAGNOSTICS) positionLog.logEvent('game.detected');
     const canReadProfile = createProfileSessionCheck({ logWatcher, processObservedAt,
       getSession: () => activeInventoryPoller, isGameRunning: () => detector.isProcessRunning(pid) });
     log('LOOP', `Found Soulframe.x64.exe (PID: ${pid})`);
@@ -3476,7 +3517,7 @@ async function startBackgroundLoop() {
     log('LOOP', 'Waiting 2s for game to initialize...');
     await sleep(2000);
     if (!detector.isProcessRunning(pid)) continue;
-    if (firebaseConfig.isConfigured()) {
+    if (!POSITION_DIAGNOSTICS && firebaseConfig.isConfigured()) {
       void groupIdentity.watchGame(() => logWatcher.currentLogin(), () => detector.isProcessRunning(pid));
     }
     ancestorWatcher.start();
@@ -3489,6 +3530,27 @@ async function startBackgroundLoop() {
     gameFocusedActive = true;
     if (config.get('showOnlyWhenGameFocused', false)) {
       detector.startForegroundMonitor();
+    }
+
+    // This portable exercises the same position reader, game log and maps.
+    // Its connection marker is the observed game process. Inventory polling is
+    // independent of position acquisition and its helper is omitted from the package.
+    if (POSITION_DIAGNOSTICS) {
+      setStatus('connected');
+      while (detector.isProcessRunning(pid) && !marketShutdownStarted) {
+        if (config.get('showOnlyWhenGameFocused', false)) {
+          if (!detector._fgProc) detector.startForegroundMonitor();
+          updateGameFocus(await detector.isProcessForeground(pid));
+        } else if (!gameFocusedActive) {
+          detector.stopForegroundMonitor(); gameFocusedActive = true; applyGameHiddenState();
+        }
+        await sleep(500);
+      }
+      if (marketShutdownStarted) return;
+      detector.stopForegroundMonitor();
+      gameFocusedActive = true; mainHiddenForFocus = false;
+      positionLog.logEvent('game.exited');
+      continue;
     }
 
     // 2. Scan for account ID and nonce (memory-first, EE.log fallback)
@@ -3717,6 +3779,7 @@ function credentialScanRetryDelay() {
 
 function setStatus(status) {
   log('STATUS', `${appStatus} -> ${status}`);
+  if (POSITION_DIAGNOSTICS) positionLog.logEvent('app.connection', { previousStatus: appStatus, status });
   appStatus = status;
   applyOverlayMousePolicy();
   pushStateToRenderer();

@@ -50,16 +50,31 @@ function dungeonSet(levelPath, index = null) {
   return set && SETS[set] ? { set, ...SETS[set] } : null;
 }
 
+function readErrorStatus(error, fallback) {
+  if (error?.code === 'EACCES' || error?.code === 'EPERM') return 'access-denied';
+  if (error?.code === 'EBUSY') return 'busy';
+  return fallback;
+}
+
 class DungeonWatcher {
   constructor({ onChange = () => {}, debug = false, candidates = () => LogWatcher.candidatePaths(), getIndex = () => null } = {}) {
     this.onChange = onChange; this.debug = debug; this.candidates = candidates;
     this.getIndex = getIndex; this._index = null;
     this._interval = null; this._drainTimer = null; this._filePath = null;
     this._candidateStats = new Map();
+    this._readStatus = 'idle';
     this._state = { status: 'unknown', active: false };
     this._resetLog();
   }
   getState() { return this._replayTarget !== null ? { status: 'unknown', active: false } : { ...this._state }; }
+  getReadDiagnostics() {
+    const selected = this._filePath !== null;
+    const size = this._candidateStats.get(this._filePath)?.size ?? null;
+    return { logSelected: selected, logReadStatus: this._readStatus, logReplayInProgress: this._replayTarget !== null,
+      logOffsetBytes: selected ? this._pos : null, logSizeBytes: size,
+      logBacklogBytes: size === null ? null : Math.max(0, size - this._pos),
+      logActivityAgeMs: this._lastLogActivityMs > 0 ? Math.max(0, Math.floor(Date.now() - this._lastLogActivityMs)) : null };
+  }
   isPlayerAreaCurrent(processStartMs) {
     return this._replayTarget === null && Number.isFinite(processStartMs) && processStartMs > 0
       && this._lastLogActivityMs >= processStartMs;
@@ -93,6 +108,7 @@ class DungeonWatcher {
     if (this._drainTimer) clearImmediate(this._drainTimer);
     this._interval = null; this._drainTimer = null; this._filePath = null;
     this._candidateStats.clear();
+    this._readStatus = 'idle';
     this._resetLog(); this._setState({ status: 'unknown', active: false });
   }
   _resetLog() {
@@ -233,11 +249,12 @@ class DungeonWatcher {
     const previousPollMs = this._candidatePollMs;
     this._candidatePollMs = Date.now();
     const files = new Map();
+    let failure = 'missing';
     for (const filename of this.candidates()) {
       try {
         const stat = fs.statSync(filename, { throwIfNoEntry: false });
         if (stat?.isFile()) files.set(filename, stat);
-      } catch { /* A candidate may be inaccessible while the game is starting. */ }
+      } catch (error) { failure = readErrorStatus(error, 'stat-error'); }
     }
     this._candidateStats = files;
     const rank = filename => {
@@ -254,8 +271,9 @@ class DungeonWatcher {
       || Number(b === this._filePath) - Number(a === this._filePath));
     for (const filename of ranked) {
       try { return { filename, fd: fs.openSync(filename, 'r'), previousStat: previous.get(filename), previousPollMs }; }
-      catch { files.delete(filename); } // Metadata can be visible for a locked file.
+      catch (error) { failure = readErrorStatus(error, 'open-error'); files.delete(filename); }
     }
+    this._readStatus = failure;
     return null;
   }
   _poll() {
@@ -294,7 +312,8 @@ class DungeonWatcher {
         this._head.indexOf(10) >= 0 ? this._head.indexOf(10) : this._head.length)).digest('hex');
       const toRead = Math.min(Math.max(0, stat.size - this._pos), 262144);
       buf = Buffer.alloc(toRead); bytesRead = fs.readSync(fd, buf, 0, toRead, this._pos);
-    } catch { return; }
+      this._readStatus = 'readable';
+    } catch (error) { this._readStatus = readErrorStatus(error, 'read-error'); return; }
     finally { fs.closeSync(fd); }
     this._pos += bytesRead;
     const chunk = this._tail + this._decoder.write(buf.subarray(0, bytesRead));

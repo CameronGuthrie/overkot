@@ -15,12 +15,14 @@ const BETA_STAGE = path.join(ROOT, '.build', 'beta', 'app');
 const BETA_OUTPUT = path.join(ROOT, 'dist-beta', 'title-tracker');
 const LINUX_TEST_STAGE = path.join(ROOT, '.build', 'linux-dock', 'app');
 const LINUX_TEST_OUTPUT = path.join(ROOT, 'dist-beta', 'linux-dock');
+const POSITION_DIAGNOSTICS = 'position-diagnostics';
+const POSITION_DIAGNOSTICS_STAGE = path.join(ROOT, '.build', POSITION_DIAGNOSTICS, 'app');
 
 const PLATFORMS = { '--win': 'win32', '--linux': 'linux', '--mac': 'darwin' };
 const DEFAULT_TARGETS = { win32: ['nsis'], linux: ['AppImage', 'deb', 'rpm', 'pacman'], darwin: ['dmg', 'zip'] };
 
 function parseOptions(args, host = { platform: process.platform, arch: process.arch }) {
-  const allowed = new Set([...Object.keys(PLATFORMS), '--x64', '--arm64', '--adhoc', '--inspect-config', '--bundle', '--skip-obfuscation', '--portable', '--deb', '--pacman', '--dir', '--prepare-only', '--skip-scanner', '--fast', '--beta', '--linux-test']);
+  const allowed = new Set([...Object.keys(PLATFORMS), '--x64', '--arm64', '--adhoc', '--inspect-config', '--bundle', '--skip-obfuscation', '--portable', '--deb', '--pacman', '--dir', '--prepare-only', '--skip-scanner', '--fast', '--beta', '--linux-test', '--position-diagnostics']);
   for (const arg of args) if (!allowed.has(arg)) throw new Error(`Unknown build option: ${arg}`);
   const platforms = Object.keys(PLATFORMS).filter(flag => args.includes(flag));
   if (platforms.length > 1) throw new Error('Choose one platform per build: --win, --linux or --mac.');
@@ -44,7 +46,11 @@ function parseOptions(args, host = { platform: process.platform, arch: process.a
     skipScanner: args.includes('--skip-scanner'),
     beta: args.includes('--beta'),
     linuxTest: args.includes('--linux-test'),
+    positionDiagnostics: args.includes('--position-diagnostics'),
   };
+  if (options.positionDiagnostics && (platform !== 'win32' || targets[0] !== 'portable' || options.beta || options.linuxTest || options.skipScanner)) {
+    throw new Error('--position-diagnostics requires a Windows portable build with freshly compiled position and mouse helpers.');
+  }
   if (options.beta && (platform !== 'win32' || !['portable', 'dir'].includes(targets[0]))) {
     throw new Error('--beta is local-only and requires a Windows portable build or --dir inspection; installer builds are disabled.');
   }
@@ -80,7 +86,10 @@ function packagedMetadata(pkg, { beta = false, linuxTest = false } = {}) {
     ...(linuxTest ? { version: linuxTestVersion(pkg.version) } : {}), dependencies: {} };
 }
 
-function stageFor(options) { return options.beta ? BETA_STAGE : options.linuxTest ? LINUX_TEST_STAGE : STAGE; }
+function stageFor(options) {
+  if (options.positionDiagnostics) return POSITION_DIAGNOSTICS_STAGE;
+  return options.beta ? BETA_STAGE : options.linuxTest ? LINUX_TEST_STAGE : STAGE;
+}
 
 function createConfig(pkg, options, stage = stageFor(options)) {
   const { win, nsis, portable, linux, appImage, deb, rpm, pacman, mac, ...common } = pkg.build;
@@ -143,6 +152,15 @@ function createConfig(pkg, options, stage = stageFor(options)) {
     config.win.target = options.targets;
     delete config.nsis;
   }
+  if (options.positionDiagnostics) {
+    config.appId = 'com.overkot.app.position-diagnostics';
+    config.directories.output = path.join(ROOT, 'dist', POSITION_DIAGNOSTICS);
+    config.publish = null;
+    config.artifactName = 'overkot-position-diagnostics-${version}.${ext}';
+    config.win.target = ['portable'];
+    config.extraResources[0].filter = ['overkot-position-reader.exe', 'overkot-mouse-shortcuts.exe'];
+    delete config.nsis;
+  }
   if (options.linuxTest) {
     config.publish = null;
     config.extraMetadata = { version: linuxTestVersion(pkg.version) };
@@ -188,12 +206,15 @@ function copyInterfaceLanguages(source, destination) {
   }
 }
 
-async function prepare({ skipScanner = false, platform = process.platform, beta = false, linuxTest = false } = {}) {
+async function prepare({ skipScanner = false, platform = process.platform, beta = false, linuxTest = false, positionDiagnostics = false } = {}) {
   await require('./build-app-icons').validateAppIcons({ root: ROOT });
   console.log('[build] Verified app icons match the source PNG and include all Windows sizes');
   if (beta && platform !== 'win32') throw new Error('The local title tracker beta only supports Windows.');
   if (linuxTest && (platform !== 'linux' || beta)) throw new Error('The local Linux dock test build only supports Linux.');
-  const stage = stageFor({ beta, linuxTest });
+  if (positionDiagnostics && (platform !== 'win32' || process.platform !== 'win32' || skipScanner || beta || linuxTest)) {
+    throw new Error('Position diagnostics requires a local Windows build with freshly compiled helpers.');
+  }
+  const stage = stageFor({ beta, linuxTest, positionDiagnostics });
   if (platform === 'win32' && !skipScanner && process.platform !== 'win32') {
     throw new Error('The Windows scanner must be compiled on Windows. Use --skip-scanner only to stage an existing scanner for inspection.');
   }
@@ -210,13 +231,15 @@ async function prepare({ skipScanner = false, platform = process.platform, beta 
   const titleData = beta ? await require('./build-title-data').loadBetaTitleCatalog()
     : require('./build-title-data').loadTitleCatalogSnapshot();
   console.log(`[build] Verified ${titleData.catalog.titles.length} titles from ${beta ? 'S3' : 'checked-in'} build ${titleData.source.buildId}`);
-  await require('./bundle').bundle({ outDir: path.join(stage, 'src'), channel, packageMetadata: metadata,
+  await require('./bundle').bundle({ outDir: path.join(stage, 'src'), channel, packageMetadata: metadata, positionDiagnostics,
     titleCatalog: titleData.catalog });
   copyAssets(path.join(ROOT, 'assets'), path.join(stage, 'assets'));
   copyInterfaceLanguages(path.join(ROOT, 'langs'), path.join(stage, 'langs'));
   for (const filename of ['changelog.json', 'LICENSE']) fs.copyFileSync(path.join(ROOT, filename), path.join(stage, filename));
+  const localOnly = beta || linuxTest || positionDiagnostics;
   fs.writeFileSync(path.join(stage, 'src', 'build-channel.json'), JSON.stringify({
-    schema: 1, channel, titleTrackerEnabled: true, localOnly: beta || linuxTest, automaticAppUpdates: !!services.releases && !beta && !linuxTest && platform === 'win32',
+    schema: 1, channel, titleTrackerEnabled: true, localOnly, automaticAppUpdates: !!services.releases && !localOnly && platform === 'win32',
+    ...(positionDiagnostics ? { positionDiagnostics: true } : {}),
     titleDataSource: titleData.source,
   }) + '\n');
 
@@ -231,10 +254,13 @@ async function prepare({ skipScanner = false, platform = process.platform, beta 
         { stdio: 'inherit', windowsHide: true });
     }
     if (!skipScanner) {
-      execFileSync(process.execPath, [path.join(__dirname, 'build-scanner.js'), '--output-dir', scannerDir], {
-        cwd: ROOT, stdio: 'inherit', windowsHide: true,
-      });
-      execFileSync(process.execPath, [path.join(__dirname, 'build-position-reader.js'), '--output-dir', scannerDir], {
+      if (!positionDiagnostics) {
+        execFileSync(process.execPath, [path.join(__dirname, 'build-scanner.js'), '--output-dir', scannerDir], {
+          cwd: ROOT, stdio: 'inherit', windowsHide: true,
+        });
+      }
+      execFileSync(process.execPath, [path.join(__dirname, 'build-position-reader.js'), '--output-dir', scannerDir,
+        ...(positionDiagnostics ? ['--diagnostics'] : [])], {
         cwd: ROOT, stdio: 'inherit', windowsHide: true,
       });
     } else {
@@ -301,7 +327,7 @@ async function main(args = process.argv.slice(2)) {
   const config = createConfig(pkg, options, stage);
   // A separate config avoids electron-builder merging the development file
   // and extraResources arrays back into this isolated staging configuration.
-  const configPath = path.join(ROOT, '.build', options.beta ? 'beta' : options.linuxTest ? 'linux-dock' : '', 'electron-builder.cjs');
+  const configPath = path.join(path.dirname(stage), 'electron-builder.cjs');
   fs.writeFileSync(configPath, `module.exports = ${JSON.stringify(config, null, 2)};\n`
     // npmRebuild:false alone still scans the parent node_modules tree.
     + 'module.exports.beforeBuild = async () => false;\n');

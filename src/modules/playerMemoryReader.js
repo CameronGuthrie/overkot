@@ -7,6 +7,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { validateRoot, validateMatrix } = require('./dungeonRootAlignment');
 const { normalizeWorldDropsMessage } = require('./worldDrops');
+const { logEvent, isLogging } = require('./positionDiagnostics');
 
 const HELPER = 'overkot-position-reader.exe';
 const LINUX_HELPER = 'overkot-position-reader';
@@ -21,6 +22,11 @@ const MAX_DUNGEON_ROOTS = 32;
 const MAX_DUNGEON_FRAMES = 64;
 const UNIX_EPOCH_TICKS = 621355968000000000n;
 const PASS_BYTE_COUNTS = ['bytesScanned', 'plannedScanBytes', 'skippedDeviceBytes'];
+const DIAGNOSTIC_STAGES = new Set(['opening-process', 'hashing-image', 'validating-profile', 'planning-pass',
+  'scanning-slice', 'slice-finished', 'retry-wait', 'system-error']);
+const DIAGNOSTIC_COUNTS = ['helperElapsedMs', 'sliceMs', 'plannedRegions', 'shortReads', 'failedReads',
+  'slowestChunkMs', 'candidateCount', 'deferredCount', 'retryMs', 'systemErrorCode'];
+const SPAWN_ERRORS = new Set(['ENOENT', 'EACCES', 'EPERM', 'ENOMEM', 'EMFILE', 'ENFILE', 'EAGAIN', 'UNKNOWN']);
 
 function validatedRoots(value, legacy) {
   const roots = Array.isArray(value) && value.length <= MAX_DUNGEON_ROOTS ? value.map(validateRoot).filter(Boolean) : null;
@@ -49,6 +55,13 @@ function parseMessage(line, now = Date.now()) {
   if (typeof line !== 'string' || Buffer.byteLength(line) > MAX_LINE_BYTES) return null;
   let value; try { value = JSON.parse(line); } catch { return null; }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (value.type === 'reader-diagnostic' && DIAGNOSTIC_STAGES.has(value.stage)) {
+    const fields = { stage: value.stage };
+    for (const key of DIAGNOSTIC_COUNTS) {
+      if (Number.isSafeInteger(value[key]) && value[key] >= 0) fields[key] = value[key];
+    }
+    return { type: 'reader-diagnostic', fields };
+  }
   if (value.type === 'phase' && ['checking-game-image', 'enumerating-regions'].includes(value.phase)) {
     return { type: 'phase', phase: value.phase };
   }
@@ -104,38 +117,46 @@ function parseMessage(line, now = Date.now()) {
 }
 
 class PlayerMemoryReader extends EventEmitter {
-  constructor({ executable, spawnImpl = spawn, exists = fs.existsSync, platform = process.platform, now = Date.now } = {}) {
-    super(); Object.assign(this, { executable: executable ?? helperPath({ exists, platform }), spawnImpl, exists, platform, now });
+  constructor({ executable, spawnImpl = spawn, exists = fs.existsSync, platform = process.platform, now = Date.now, log = logEvent } = {}) {
+    super(); Object.assign(this, { executable: executable ?? helperPath({ exists, platform }), spawnImpl, exists, platform, now, log });
     this.child = null; this.epoch = 0; this.pid = null; this.session = null; this.identity = null;
     this.processStartMs = null;
     this.run = null;
     this.lastSampleAt = null; this.lastDropSampleAt = null; this.lastStatus = null;
   }
-  _status(status, session = this.session, scanProgress) {
+  _status(status, session = this.session, scanProgress, completedPass = false) {
     const next = { status, trackingSession: session };
     if (scanProgress !== undefined) next.scanProgress = scanProgress;
-    if (JSON.stringify(next) !== JSON.stringify(this.lastStatus)) { this.lastStatus = next; this.emit('status', next); }
+    const changed = this.lastStatus?.status !== status;
+    const notify = JSON.stringify(next) !== JSON.stringify(this.lastStatus);
+    if (notify) this.lastStatus = next;
+    if (this.logging && (changed || completedPass)) this.log('reader.status', { status, ...this.getLogDiagnostics() });
+    if (notify) this.emit('status', next);
   }
   start(pid) {
     if (this.child && this.pid === pid) return;
     this.stop();
+    this.logging = this.log !== logEvent || isLogging();
     if (!['win32', 'linux'].includes(this.platform)) { this._status('unsupported-platform'); return; }
     if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0x7fffffff) { this._status('process-gone'); return; }
     try { if (!this.exists(this.executable)) { this._status('helper-unavailable'); return; } }
     catch { this._status('helper-unavailable'); return; }
-    this.pid = pid; const epoch = ++this.epoch;
+    this.pid = pid; const epoch = ++this.epoch, startedAt = this.now();
+    this.log('reader.launch', {});
+    const spawnFailure = error => this.log('reader.spawn-error', { code: SPAWN_ERRORS.has(error?.code) ? error.code : 'unknown' });
     let child;
     try { child = this.spawnImpl(this.executable, ['--pid', String(pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); }
-    catch { this.pid = null; this._status('unavailable'); return; }
+    catch (error) { spawnFailure(error); this.pid = null; this._status('unavailable'); return; }
     if (!child || typeof child.once !== 'function' || typeof child.stdout?.on !== 'function') {
       this.pid = null; try { child?.kill?.(); } catch { /* Best-effort cleanup. */ }
       this._status('unavailable'); return;
     }
-    this.run = { startedAt: this.now(), endedAt: null, phase: 'starting-reader', pass: {},
-      completedPasses: 0, firstPoseMs: null };
+    this.run = { startedAt, endedAt: null, phase: 'starting-reader', pass: {},
+      completedPasses: 0, firstPoseMs: null, lastOutputAt: null, nativeStage: null, rejectedFrames: 0, ignoredPoses: 0 };
     this.child = child; this._status('searching');
     let carry = '';
     let exited = false;
+    let loggedGameBuild = false;
     const current = () => epoch === this.epoch && this.child === child;
     const finish = status => {
       if (!current()) return;
@@ -145,30 +166,43 @@ class PlayerMemoryReader extends EventEmitter {
       this.lastSampleAt = null; this.lastDropSampleAt = null;
       this._status(status, null);
     };
-    const protocolFailure = () => {
+    const protocolFailure = reason => {
       if (!current()) return;
+      this.log('reader.protocol-error', { reason });
       finish('unavailable');
       try { child.kill?.(); } catch { /* The failed child may already have exited. */ }
     };
     const onData = chunk => {
       if (!current()) return;
-      if (typeof chunk !== 'string' && !Buffer.isBuffer(chunk)) { protocolFailure(); return; }
+      if (typeof chunk !== 'string' && !Buffer.isBuffer(chunk)) { protocolFailure('invalid-chunk'); return; }
+      if (this.logging) this.run.lastOutputAt = this.now();
       carry += String(chunk);
       let end;
       while ((end = carry.indexOf('\n')) >= 0) {
         if (!current()) return;
         const frame = carry.slice(0, end); carry = carry.slice(end + 1);
         // Cap individual frames, including completed lines in a larger chunk.
-        if (Buffer.byteLength(frame) > MAX_LINE_BYTES) { protocolFailure(); return; }
+        if (Buffer.byteLength(frame) > MAX_LINE_BYTES) { protocolFailure('frame-too-long'); return; }
         const line = frame.trim();
         const message = parseMessage(line, this.now());
-        if (!message || (exited && !(message.type === 'status' && TERMINAL_STATUSES.has(message.status)))) continue;
+        if (!message) { if (this.logging) this.run.rejectedFrames++; continue; }
+        if (message.type === 'reader-diagnostic') {
+          this.run.nativeStage = message.fields.stage;
+          this.log('reader.native-stage', message.fields);
+          continue;
+        }
+        if (exited && !(message.type === 'status' && TERMINAL_STATUSES.has(message.status))) continue;
         if (message.type === 'phase') {
           this.run.phase = message.phase;
           if (message.phase === 'enumerating-regions') this.run.pass = {};
+          this.log('reader.phase', { phase: message.phase });
           this._status('searching', null);
         } else if (message.type === 'status') {
           this.run.phase = message.status;
+          if (this.logging && !loggedGameBuild && message.moduleHash) {
+            loggedGameBuild = true;
+            this.log('reader.game-build', { gameImageSha256Prefix: message.moduleHash.slice(0, 12) });
+          }
           for (const key of PASS_BYTE_COUNTS) {
             if (message[key] !== undefined) this.run.pass[key] = message[key];
           }
@@ -182,7 +216,7 @@ class PlayerMemoryReader extends EventEmitter {
           this.identity = identity;
           this.session = message.status === 'tracking' ? identity : null;
           this._status(message.status === 'tracking' && !identity ? 'unavailable' : message.status,
-            this.session, message.scanProgress);
+            this.session, message.scanProgress, message.scanCompleted);
         } else if (message.type === 'world-drops') {
           if (this.session && this.lastStatus?.status === 'tracking'
             && (this.lastDropSampleAt === null || message.sampledAt > this.lastDropSampleAt)) {
@@ -192,23 +226,29 @@ class PlayerMemoryReader extends EventEmitter {
         } else if (this.session && this.lastStatus?.status === 'tracking'
           && (this.lastSampleAt === null || message.sampledAt > this.lastSampleAt)) {
           this.lastSampleAt = message.sampledAt;
-          this.run.firstPoseMs ??= Math.max(0, this.now() - this.run.startedAt);
+          if (this.run.firstPoseMs === null) {
+            this.run.firstPoseMs = Math.max(0, this.now() - this.run.startedAt);
+            this.log('reader.first-pose', { elapsedMs: this.run.firstPoseMs, completedPasses: this.run.completedPasses });
+          }
           this.emit('pose', { ...message, trackingSession: this.session });
-        }
+        } else if (this.logging) this.run.ignoredPoses++;
       }
-      if (current() && Buffer.byteLength(carry) > MAX_CARRY_BYTES) protocolFailure();
+      if (current() && Buffer.byteLength(carry) > MAX_CARRY_BYTES) protocolFailure('partial-frame-too-long');
     };
     // Register spawn failure handling before touching child streams.
-    child.once('error', () => {
+    child.once('error', error => {
       if (!current()) return;
+      spawnFailure(error);
       finish('unavailable');
       try { child.kill?.(); } catch { /* A failed spawn has no running process. */ }
     });
-    child.once('exit', () => {
+    child.once('exit', (code, signal) => {
       if (!current()) return;
       // The process is gone, but its final status can still be buffered in stdout.
       exited = true;
       this.run.endedAt = this.now();
+      if (this.logging) this.log('reader.exit', { code: Number.isInteger(code) ? code : null, signal: /^SIG[A-Z]+$/.test(signal) ? signal : null,
+        ...this.getLogDiagnostics() });
       this.session = null;
       this.processStartMs = null;
     });
@@ -224,7 +264,7 @@ class PlayerMemoryReader extends EventEmitter {
       child.stdout.on('data', onData);
       // Drain diagnostics without copying process output into app logs or renderers.
       child.stderr?.on('data', () => {});
-    } catch { protocolFailure(); }
+    } catch { protocolFailure('stream-setup'); }
   }
   refreshRoots() {
     const input = this.child?.stdin;
@@ -236,6 +276,7 @@ class PlayerMemoryReader extends EventEmitter {
     } catch { return false; }
   }
   stop() {
+    if (this.logging && this.child) this.log('reader.stop', this.getLogDiagnostics());
     this.epoch++; const child = this.child; this.child = null; this.pid = null; this.session = null;
     this.run = null;
     this.identity = null; this.processStartMs = null; this.lastSampleAt = null; this.lastDropSampleAt = null;
@@ -243,6 +284,12 @@ class PlayerMemoryReader extends EventEmitter {
     this._status('stopped', null);
   }
   getState() { return this.lastStatus || { status: 'stopped', trackingSession: null }; }
+  getLogDiagnostics() {
+    const run = this.run;
+    return { ...this.getDiagnostics(), nativeStage: run?.nativeStage ?? null,
+      lastReaderOutputAgoMs: run?.lastOutputAt != null ? Math.max(0, this.now() - run.lastOutputAt) : null,
+      rejectedFrames: run?.rejectedFrames ?? 0, ignoredPoses: run?.ignoredPoses ?? 0 };
+  }
   getDiagnostics() {
     const state = this.getState(), run = this.run;
     return { readerRunning: !!this.child && run?.endedAt === null, readerStage: state.status === 'searching' && run ? run.phase : state.status,

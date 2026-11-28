@@ -48,6 +48,15 @@ test('native reader rejects malformed input and non-game processes before scanni
   assert.equal(message.status, 'wrong-process');
   assert.equal(message.moduleHash, null);
   assert.equal(message.bytesScanned, 0);
+  for (const diagnostics of [false, true]) {
+    const liveReader = diagnostics ? buildPositionReader({ diagnostics, outputDir: path.join(root, '.build', 'position-diagnostic-tests') }) : executable;
+    const live = spawnSync(liveReader, ['--pid', String(process.pid)], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    assert.equal(live.error, undefined);
+    assert.equal(live.status, 2);
+    const frames = live.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
+    assert.equal(frames.pop().status, 'wrong-process');
+    assert.deepEqual(frames.map(frame => frame.stage), diagnostics ? ['opening-process'] : []);
+  }
 });
 
 test('native transform checks reject malformed affine bases', { skip: process.platform !== 'win32' }, () => {

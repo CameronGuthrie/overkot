@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function createMinimap({ dungeon = false, tracking = false, getLocation, getMapTiles, locate = false, width = 400, height = 300 } = {}) {
+function createMinimap({ dungeon = false, tracking = false, getLocation, getMapTiles, reportPlayerMarkerDrawn,
+  locate = false, width = 400, height = 300 } = {}) {
   const images = [];
   const frames = [];
   const handlers = {};
@@ -67,6 +68,7 @@ function createMinimap({ dungeon = false, tracking = false, getLocation, getMapT
     ResizeObserver: class { constructor(callback) { handlers.resize = callback; } observe() {} },
     window: { addEventListener(name, callback) { windowEvents[name] = callback; }, ...(dungeon ? { DungeonMapWidget: { mount: (_element, options) => { dungeonOptions = options; return dungeonWidget; } } } : {}), api: {
       getMapData: async name => name === 'boss_encounters' || name === 'named_locations' ? [] : {},
+      reportPlayerMarkerDrawn,
       ...(getMapTiles ? { getMapTiles } : {}),
       onMapTilesUpdated: callback => { handlers.update = callback; },
       openSettings: tab => launches.push(tab),
@@ -102,6 +104,19 @@ test('minimap requests only visible tiles and does no work while hidden', () => 
   map.run('Minimap.render()');
   assert.equal(map.images.length, 4, 'The nearby default requests only four central tiles');
   assert.match(map.images[0].src, /tile\/90.webp/);
+});
+
+test('marker diagnostics acknowledge a fresh visible draw exactly once', () => {
+  const reports = [];
+  const map = createMinimap({ tracking: true, reportPlayerMarkerDrawn: (...args) => reports.push(args) });
+  map.document.hidden = true;
+  map.handlers.location(playerLocation());
+  map.run('Minimap.render()');
+  map.setTime(13000); map.document.hidden = false; map.run('Minimap.render()');
+  assert.deepEqual(reports, []);
+  map.handlers.location(playerLocation({ sampledAt: 13000 }));
+  map.run('Minimap.render(); Minimap.render()');
+  assert.deepEqual(reports, [['minimap', 'pin']]);
 });
 
 test('minimap projects current weapon drops, removes pickups and honors visibility and entry changes', () => {

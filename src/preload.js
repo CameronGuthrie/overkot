@@ -7,6 +7,16 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // ─── Load i18n data synchronously from main process ───────
 const i18nData = ipcRenderer.sendSync('get-i18n');
+const markerDiagnostics = {};
+if (i18nData.positionDiagnostics === true) {
+  const views = new Set(['minimap', 'expanded-map', 'dungeon-minimap', 'dungeon-overlay']);
+  const reported = new Set();
+  markerDiagnostics.reportPlayerMarkerDrawn = (map, marker) => {
+    if (!views.has(map) || reported.has(map) || (marker !== 'pin' && marker !== 'edge')) return;
+    reported.add(map);
+    ipcRenderer.send('position-diagnostics:marker-drawn', map, marker);
+  };
+}
 contextBridge.exposeInMainWorld('i18n', {
   translations: i18nData.translations,
   languages: i18nData.languages,
@@ -15,6 +25,7 @@ contextBridge.exposeInMainWorld('i18n', {
 });
 
 contextBridge.exposeInMainWorld('api', {
+  ...markerDiagnostics,
   wikiAvailable: i18nData.wikiAvailable === true,
   buildWebsiteHost: i18nData.buildWebsiteHost || '',
 

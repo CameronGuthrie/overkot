@@ -59,6 +59,7 @@ const Minimap = (() => {
   let worldEntry = null, worldBlocked = false;
 
   let playerMarker = null; // { x, z, heading, isOverworld }
+  let reportMarkerDrawn = window.api?.reportPlayerMarkerDrawn;
   let playerLocationRevision = 0, playerExpiryTimer = null, centeredTrackingSession = null;
   let headingContext = null, updateCenterButton = () => {};
   let appearanceConfig = {};
@@ -443,6 +444,10 @@ const Minimap = (() => {
         const cx = Math.max(viewLeft + margin, Math.min(viewRight - margin, mp.px));
         const cy = Math.max(viewTop + margin, Math.min(viewBottom - margin, mp.py));
         drawPlayerEdgeIndicator(ctx, cx, cy, mp.px, mp.py, zoom);
+      }
+      if (reportMarkerDrawn) {
+        reportMarkerDrawn('minimap', inView ? 'pin' : 'edge');
+        reportMarkerDrawn = null;
       }
     }
 

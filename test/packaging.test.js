@@ -23,7 +23,7 @@ test('only the official stable Windows packaging configuration points at the rel
   const inspect = (...flags) => JSON.parse(execFileSync(process.execPath, ['scripts/build.js', '--inspect-config', ...flags],
     { cwd: project, env, encoding: 'utf8' })).config;
   assert.deepEqual(inspect('--win').publish, { provider: 'generic', url: releases, channel: 'latest' });
-  for (const flags of [['--win', '--portable', '--beta'], ['--linux'], ['--mac']]) {
+  for (const flags of [['--win', '--portable', '--beta'], ['--win', '--portable', '--position-diagnostics'], ['--linux'], ['--mac']]) {
     assert.equal(inspect(...flags).publish, null);
   }
 });
@@ -99,6 +99,22 @@ test('the local title tracker beta can build only a Windows portable or unpacked
   assert.deepEqual(parseOptions(['--win', '--dir', '--beta'], windows).targets, ['dir']);
   for (const args of [['--beta'], ['--win', '--beta'], ['--linux', '--portable', '--beta'], ['--mac', '--dir', '--beta']]) {
     assert.throws(() => parseOptions(args, windows), /local-only.*installer builds are disabled/);
+  }
+});
+
+test('position diagnostics packages only its two helpers as a separate local Windows portable', () => {
+  const options = parseOptions(['--win', '--portable', '--position-diagnostics'], windows);
+  const config = createConfig(pkg, options);
+  assert.equal(config.directories.app, path.resolve(__dirname, '../.build/position-diagnostics/app'));
+  assert.equal(config.directories.output, path.resolve(__dirname, '../dist/position-diagnostics'));
+  assert.equal(config.appId, 'com.overkot.app.position-diagnostics');
+  assert.equal(config.artifactName, 'overkot-position-diagnostics-${version}.${ext}');
+  assert.equal(config.publish, null);
+  assert.deepEqual(config.win.target, ['portable']);
+  assert.deepEqual(config.extraResources, [{ from: path.join(config.directories.app, 'bin'), to: 'bin',
+    filter: ['overkot-position-reader.exe', 'overkot-mouse-shortcuts.exe'] }]);
+  for (const flags of [['--win'], ['--linux', '--portable'], ['--win', '--portable', '--beta'], ['--win', '--portable', '--skip-scanner']]) {
+    assert.throws(() => parseOptions([...flags, '--position-diagnostics'], windows), /--position-diagnostics requires/);
   }
 });
 

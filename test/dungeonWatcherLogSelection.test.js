@@ -46,6 +46,36 @@ test('the map replays the newest readable automatic log on every launch', t => {
   }
 });
 
+test('log diagnostics show backlog, catch-up and read failures without exposing filenames or records', t => {
+  const { log } = fixture(t);
+  const filename = log('private-folder', tower, 1000);
+  fs.appendFileSync(filename, 'private message\n'.repeat(20000));
+  const size = fs.statSync(filename).size;
+  const watcher = new DungeonWatcher({ candidates: () => [filename] });
+  const idle = { logSelected: false, logReadStatus: 'idle', logReplayInProgress: false,
+    logOffsetBytes: null, logSizeBytes: null, logBacklogBytes: null, logActivityAgeMs: null };
+  assert.deepEqual(watcher.getReadDiagnostics(), idle);
+  watcher._poll();
+  const replaying = watcher.getReadDiagnostics();
+  assert.ok(Number.isSafeInteger(replaying.logActivityAgeMs) && replaying.logActivityAgeMs >= 0);
+  assert.deepEqual(replaying, { logSelected: true, logReadStatus: 'readable', logReplayInProgress: true,
+    logOffsetBytes: 262144, logSizeBytes: size, logBacklogBytes: size - 262144, logActivityAgeMs: replaying.logActivityAgeMs });
+  watcher._poll();
+  assert.equal(watcher.getReadDiagnostics().logOffsetBytes, size);
+  assert.equal(watcher.getReadDiagnostics().logBacklogBytes, 0);
+  assert.equal(watcher.getReadDiagnostics().logReplayInProgress, false);
+  const blocked = t.mock.method(fs, 'readSync', () => { throw Object.assign(new Error(filename), { code: 'EACCES' }); });
+  watcher._poll();
+  assert.equal(watcher.getReadDiagnostics().logReadStatus, 'access-denied');
+  assert.equal(watcher.getReadDiagnostics().logSelected, true);
+  blocked.mock.restore();
+  fs.unlinkSync(filename);
+  watcher._poll();
+  assert.deepEqual(watcher.getReadDiagnostics(), { ...idle, logReadStatus: 'missing' });
+  watcher.stop();
+  assert.deepEqual(watcher.getReadDiagnostics(), idle);
+});
+
 test('a new automatic log is replayed from the beginning when it appears after startup', t => {
   const { directory, log } = fixture(t);
   const first = log('first', tower, 1000);

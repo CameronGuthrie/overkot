@@ -59,6 +59,7 @@ function applyMapTileInfo(info) {
 
 // Player location marker
 let playerMarker = null; // { px, py, heading }
+let reportMarkerDrawn = window.api?.reportPlayerMarkerDrawn;
 let playerLocationRevision = 0, playerExpiryTimer = null;
 let headingContext = null;
 let appearanceConfig = {}, appearanceRevision = 0;
@@ -389,6 +390,10 @@ function render() {
       const cx = Math.max(viewLeft + margin, Math.min(viewRight - margin, ppx));
       const cy = Math.max(viewTop + margin, Math.min(viewBottom - margin, ppy));
       drawPlayerEdgeIndicator(ctx, cx, cy, ppx, ppy, zoom);
+    }
+    if (reportMarkerDrawn) {
+      reportMarkerDrawn('expanded-map', inView ? 'pin' : 'edge');
+      reportMarkerDrawn = null;
     }
   }
 

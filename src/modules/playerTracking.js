@@ -6,10 +6,12 @@ const { DungeonDiscoveryStore } = require('./dungeonDiscoveryStore');
 const { selectRoot } = require('./dungeonRootAlignment');
 const { fitDungeonFrames } = require('./dungeonFrameAlignment');
 const { createWorldDropsStore } = require('./worldDrops');
+const { logEvent, isLogging } = require('./positionDiagnostics');
 const { validPosition: withinOverworld } = require('../renderer/map-pois');
 
 const MAX_AGE = 2000;
 const MAX_DROP_DISTANCE = 80;
+const PROGRESS_LOG_INTERVAL_MS = 15000;
 const finite = value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e7;
 const stateKey = state => JSON.stringify([state?.active, state?.status, state?.instanceId, state?.levelPath, state?.layoutCode]);
 // MidrathProc is the streamed generator enclosing the MidrathRedux overworld.
@@ -23,13 +25,14 @@ function zoneOf(state) {
 class PlayerTracking extends EventEmitter {
   constructor({ directory, reader = new PlayerMemoryReader(), getState, getAccountId, getVersion,
     canShowAnonymousOverworld = () => false, getAnonymousDungeonVisit = () => null, isPlayerAreaCurrent = () => true,
-    getLayoutSnapshot, getScene, getNames = () => ({}), now = Date.now }) {
+    getLayoutSnapshot, getScene, getNames = () => ({}), now = Date.now, log = logEvent }) {
     super(); Object.assign(this, { reader, getState, getVersion, canShowAnonymousOverworld, getAnonymousDungeonVisit, isPlayerAreaCurrent,
-      getLayoutSnapshot, getScene, now });
+      getLayoutSnapshot, getScene, now, log });
     this.getAccountId = () => getAccountId(reader.processStartMs);
     this.pid = null; this.enabled = true; this.state = null; this.signature = null; this.epoch = 0;
     this.account = null; this.visit = null; this.session = null; this.processIdentity = null; this.context = null; this.pending = null; this.retryAt = 0;
     this.poseWait = 'waiting-for-area';
+    this.diagnosticRun = null;
     this.rootRefreshEntry = null;
     this.frameLayout = null; this.frameCloud = null; this.frameFit = null; this.minimumFrameTime = 0;
     this.pose = null; this.capture = null; this.captureRequest = null; this.captureScope = null; this.lastStatus = null; this.timer = null;
@@ -71,6 +74,9 @@ class PlayerTracking extends EventEmitter {
   _status() {
     const next = this._currentStatus();
     if (this.lastStatus?.status !== next.status || this.lastStatus?.scanProgress !== next.scanProgress) {
+      if (this.diagnosticRun && this.lastStatus?.status !== next.status) {
+        this.log('tracking.status', { status: next.status, poseWait: this.poseWait });
+      }
       this.lastStatus = next;
       this.emit('status', next);
     }
@@ -80,6 +86,7 @@ class PlayerTracking extends EventEmitter {
     const captureCompleted = !preserveCapture && this.captureRequest !== null;
     const changed = this.pose !== null || (!preserveCapture && this.capture !== null) || captureCompleted;
     this.pose = null;
+    if (this.diagnosticRun) this.diagnosticRun.placement = 'no-live-sample';
     this.worldDrops.clear(); this.minimumDropTime = this.now();
     if (!preserveCapture) { this.capture = null; this.captureRequest = null; }
     if (changed) this.emit('location', this.capture || { status: 'unavailable', source: 'memory', ...(captureCompleted ? { captureCompleted: true } : {}) });
@@ -144,9 +151,16 @@ class PlayerTracking extends EventEmitter {
     this.pending = task; return task;
   }
   _receive(pose) {
+    if (this.diagnosticRun) this.diagnosticRun.receivedPoses++;
     this.refresh();
     if (!this.enabled || !this.pid || this.poseWait || !this._fresh(pose)
       || this.reader.getState().status !== 'tracking') return;
+    const run = this.diagnosticRun;
+    if (run) {
+      run.acceptedPoses++;
+      if (run.acceptedPoses === 1) this.log('tracking.first-accepted-pose', {
+        elapsedMs: Math.max(0, this.now() - run.startedAt), receivedPoses: run.receivedPoses });
+    }
     // A cloud is private placement evidence, tied to both the current entry and
     // its capture time. Never let a legacy loading-slot root override it.
     const canPlace = this.account || this.visit;
@@ -217,7 +231,20 @@ class PlayerTracking extends EventEmitter {
     });
     return { ...snapshot, items };
   }
-  _publish(pose) { if (this._fresh(pose)) this.emit('location', this._location(pose)); }
+  _publish(pose) {
+    if (!this._fresh(pose)) return;
+    const location = this._location(pose), run = this.diagnosticRun;
+    if (run) {
+      if (location.isOverworld) run.placement = withinOverworld(pose.position) ? 'overworld' : 'outside-overworld-bounds';
+      else if (this.state.active) run.placement = location.dungeon ? 'dungeon' : 'awaiting-dungeon-placement';
+      else run.placement = 'other-area';
+      if (run.firstMapMs === null && (run.placement === 'overworld' || run.placement === 'dungeon')) {
+        run.firstMapMs = Math.max(0, this.now() - run.startedAt);
+        this.log('tracking.first-map-position', this._logSnapshot());
+      }
+    }
+    this.emit('location', location);
+  }
   getLocation() {
     this.refresh();
     if (this._fresh(this.pose)) return this._location(this.pose);
@@ -254,22 +281,48 @@ class PlayerTracking extends EventEmitter {
     await Promise.allSettled([...this.observations]);
     await this.discovery.flush();
   }
+  _logSnapshot() {
+    const run = this.diagnosticRun;
+    return { elapsedMs: Math.max(0, this.now() - run.startedAt), firstMapPositionMs: run.firstMapMs,
+      status: this._currentStatus().status, poseWait: this.poseWait, mapPlacement: run.placement,
+      receivedPoses: run.receivedPoses, acceptedPoses: run.acceptedPoses,
+      loginRecognized: !!this.account, zoneRecognized: !!zoneOf(this.state), dungeonActive: !!this.state?.active,
+      layoutPending: !!this.pending, layoutReady: !!this.context, ...this.reader.getLogDiagnostics?.() };
+  }
+  _reportProgress() {
+    const run = this.diagnosticRun, now = this.now();
+    if (now < run.nextReportAt) return;
+    this.log('tracking.progress', this._logSnapshot());
+    run.nextReportAt = now + PROGRESS_LOG_INTERVAL_MS;
+  }
   start(pid) {
+    if ((this.log !== logEvent || isLogging()) && (!this.diagnosticRun || this.pid !== pid)) {
+      const startedAt = this.now();
+      this.diagnosticRun = { startedAt, nextReportAt: startedAt + PROGRESS_LOG_INTERVAL_MS, firstMapMs: null,
+        placement: 'no-live-sample', receivedPoses: 0, acceptedPoses: 0 };
+      this.log('tracking.start', { enabled: !!this.enabled });
+    }
     this.pid = pid;
     if (!this.timer) { this.timer = setInterval(() => {
       this.refresh();
       if (this.pose && !this._fresh(this.pose)) { this._clear(); this._status(); }
+      if (this.diagnosticRun) this._reportProgress();
     }, 500); this.timer.unref?.(); }
     if (this.enabled) this.reader.start(pid);
   }
   setEnabled(enabled) {
     if (this.enabled === enabled) return;
     this.enabled = enabled;
+    this.log('tracking.setting', { enabled: !!enabled });
     if (enabled && this.pid) this.reader.start(this.pid);
     else this.reader.stop();
     this.signature = null; this.refresh();
   }
   stop() {
+    if (this.diagnosticRun) {
+      this.log('tracking.stop', this._logSnapshot());
+      this.diagnosticRun = null;
+    }
     if (this.timer) clearInterval(this.timer);
     this.timer = null; this.pid = null; this.reader.stop(); this.signature = null; this.refresh(); this._clear();
   }

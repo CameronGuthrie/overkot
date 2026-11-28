@@ -12,6 +12,7 @@
  */
 
 const esbuild = require('esbuild');
+const { execFileSync } = require('node:child_process');
 const fs = require('fs');
 const path = require('path');
 const { STABLE_CHANNEL, TITLE_TRACKER_BETA_CHANNEL } = require('../src/modules/buildChannel');
@@ -82,7 +83,17 @@ const fixBundledPathsPlugin = {
 
 // ─── Main ─────────────────────────────────────────────────
 
-async function bundle({ outDir = OUT_DIR, channel = STABLE_CHANNEL, packageMetadata, titleCatalog = null } = {}) {
+function diagnosticRevision() {
+  try {
+    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+    }).trim();
+  } catch {
+    return 'unknown';
+  }
+}
+
+async function bundle({ outDir = OUT_DIR, channel = STABLE_CHANNEL, packageMetadata, titleCatalog = null, positionDiagnostics = false } = {}) {
   if (![STABLE_CHANNEL, TITLE_TRACKER_BETA_CHANNEL].includes(channel)) throw new Error(`Unknown build channel: ${channel}`);
   titleCatalog = require('../src/modules/epithetsData').validateTitleCatalog(titleCatalog
     ?? require('./build-title-data').loadTitleCatalogSnapshot().catalog);
@@ -119,11 +130,18 @@ async function bundle({ outDir = OUT_DIR, channel = STABLE_CHANNEL, packageMetad
     outfile: path.join(outDir, 'main.js'),
     external: ['electron'],
     define: { __OVERKOT_BUILD_CHANNEL__: JSON.stringify(channel),
+      __OVERKOT_POSITION_DIAGNOSTICS__: JSON.stringify(positionDiagnostics),
+      __OVERKOT_DIAGNOSTIC_REVISION__: JSON.stringify(positionDiagnostics ? diagnosticRevision() : 'unknown'),
       __OVERKOT_SERVICES__: JSON.stringify(require('../src/modules/serviceConfig').services),
       __OVERKOT_TITLE_CATALOG__: JSON.stringify(titleCatalog) },
     plugins: [fixBundledPathsPlugin, {
-      name: 'runtime-package-metadata',
+      name: 'runtime-build-inputs',
       setup(build) {
+        if (positionDiagnostics) {
+          build.onResolve({ filter: /^\.\/modules\/memoryScanner$/ }, () => ({
+            path: path.join(__dirname, 'position-diagnostics', 'disabledSession.js'),
+          }));
+        }
         // CURRENT_VERSION imports the source manifest. Use the staged metadata
         // for that import, so a local beta reports its actual prerelease version.
         build.onLoad({ filter: /[/\\]package\.json$/ }, args => {
@@ -139,6 +157,9 @@ async function bundle({ outDir = OUT_DIR, channel = STABLE_CHANNEL, packageMetad
     metafile: true,
     logLevel: 'warning',
   });
+  if (positionDiagnostics && Object.keys(mainResult.metafile.inputs).some(file => /(?:^|[/\\])(?:memoryScanner|linuxMemoryScanner)\.js$/i.test(file))) {
+    throw new Error('The position diagnostics bundle must exclude session scanning modules.');
+  }
 
   // 2. Bundle isolated overlay and market preloads (only depend on electron).
   for (const name of ['preload.js', 'market-preload.js', 'moonsteel-alert-preload.js']) await esbuild.build({

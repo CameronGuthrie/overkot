@@ -97,6 +97,36 @@ apart show the change in bytes read, progress, and completed passes. Each report
 also shows whether a live position reached the app and whether it could be
 placed on the map. The report omits player coordinates, account IDs, and paths.
 
+### Windows diagnostic portable
+
+Quit the regular overlay, place the diagnostic EXE in a writable folder, then
+run it and reproduce the delay with **Player location** enabled. Quit Overkot
+after the player marker appears, or while it is still stuck. Send the
+`overkot-position-*.log` created beside the EXE for that run. Each launch
+creates a separate file and writes to it throughout the session.
+
+The diagnostic portable marks **Connected** when it detects the game and
+starts the position reader. It uses the regular reader, game-log watcher and
+map placement code. Live inventory polling is omitted, so login evidence for
+map placement comes from the game log. A wait that depends on inventory
+polling may behave differently in this build.
+
+The log records UTC and elapsed times. Compare `reader.first-pose` with
+`tracking.first-map-position` to see how much time passed before an actual
+sample arrived and how much more time map placement took. The latter marks
+a position ready for the map in the main process. When a map view draws its
+first live marker, `renderer.first-marker` identifies the view and marker type.
+During a wait,
+`tracking.progress` and `system.sample` report every 15 seconds. They show
+the last reader stage, pass progress, log replay backlog, area and login
+readiness, available memory and Electron event-loop delays. An interrupted
+run can still be examined through its last written event. Only selected
+system details, states, counts and timings are written to the file. A run
+stops writing after 32 MiB and records `log.size-limit`.
+
+Build locally on Windows with `npm run build:position-diagnostics`. The
+portable and its SHA-256 checksum are written to `dist/position-diagnostics/`.
+
 Once the active game log identifies Midrath, the overworld maps can show a
 verified position even while Overkot is waiting to identify the account.
 In a dungeon, a completed name-only login allows temporary exploration of the

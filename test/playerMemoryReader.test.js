@@ -174,6 +174,61 @@ test('pose parser bounds coordinates, heading, timestamp, and source', () => {
   for (const text of ['not-json', 'null', '[]', '"pose"', ' '.repeat(8193)]) assert.equal(parseMessage(text, now), null);
 });
 
+test('file diagnostics retain native timings and safe failure counters while withholding raw helper output', () => {
+  let clock = now;
+  const events = [], { reader, children, poses } = setup({ now: () => clock, log: (event, fields) => events.push({ event, ...fields }) });
+  reader.start(123); const child = children[0];
+  send(child, { type: 'reader-diagnostic', stage: 'hashing-image', helperElapsedMs: 8,
+    slowestChunkMs: -1, secret: 'private-value' });
+  send(child, { type: 'reader-diagnostic', stage: 'private-value' });
+  child.stderr.write('private-value');
+  send(child, pose());
+  clock += 30000;
+  assert.equal(reader.getLogDiagnostics().lastReaderOutputAgoMs, 30000);
+  assert.equal(reader.getLogDiagnostics().nativeStage, 'hashing-image');
+  assert.equal(reader.getLogDiagnostics().rejectedFrames, 1);
+  assert.equal(reader.getLogDiagnostics().ignoredPoses, 1);
+  send(child, status()); send(child, pose({ timestamp: clock })); send(child, pose({ timestamp: clock + 1 }));
+  assert.equal(poses.length, 2);
+  assert.deepEqual(events.filter(entry => entry.event === 'reader.first-pose'), [
+    { event: 'reader.first-pose', elapsedMs: 30000, completedPasses: 0 }]);
+  child.emit('exit', 5);
+  send(child, { type: 'reader-diagnostic', stage: 'system-error', systemErrorCode: 5, unknown: 'private-value' });
+  send(child, status('permission-denied', {})); child.emit('close', 5);
+  assert.deepEqual(events.filter(entry => entry.event === 'reader.native-stage'), [
+    { event: 'reader.native-stage', stage: 'hashing-image', helperElapsedMs: 8 },
+    { event: 'reader.native-stage', stage: 'system-error', systemErrorCode: 5 }]);
+  assert.equal(reader.getState().status, 'permission-denied');
+  const serialized = JSON.stringify(events);
+  for (const details of ['private-value', identity.moduleHash, identity.processStartUtcTicks, '"position"', '"heading"']) {
+    assert.equal(serialized.includes(details), false);
+  }
+});
+
+test('file diagnostics identify the game build once and retain pass counts through repeated scan outcomes', () => {
+  const events = [], { reader, children, statuses } = setup({ log: (event, fields) => events.push({ event, ...fields }) });
+  reader.start(123); const child = children[0];
+  send(child, status('searching', { ...identity, moduleHash: 'untrusted' }));
+  send(child, status('searching'));
+  send(child, status('not-found', { ...identity, scanCompleted: true, bytesScanned: 1350 }));
+  const notifications = statuses.length;
+  send(child, status('not-found', { ...identity, scanCompleted: true, bytesScanned: 1450 }));
+  assert.equal(statuses.length, notifications);
+  send(child, status('searching', { ...identity, moduleHash: 'b'.repeat(64) }));
+  assert.deepEqual(events.filter(entry => entry.event === 'reader.game-build'), [
+    { event: 'reader.game-build', gameImageSha256Prefix: 'a'.repeat(12) }]);
+  const report = events.filter(entry => entry.event === 'reader.status');
+  assert.deepEqual(report.filter(entry => entry.status === 'not-found').map(entry => [entry.completedPasses, entry.latestPassBytesRead]),
+    [[1, 1350], [2, 1450]]);
+  assert.equal(report.at(-1).status, 'searching');
+  assert.equal(report.at(-1).completedPasses, 2);
+  const logs = JSON.stringify(events);
+  for (const privateValue of ['untrusted', 'a'.repeat(13), identity.processStartUtcTicks, reader.identity]) {
+    assert.equal(logs.includes(privateValue), false);
+  }
+  reader.stop();
+});
+
 test('world-drop protocol accepts complete bounded memory snapshots without leaking private fields or fabricating metadata', () => {
   const frame = worldDrops();
   frame.items[0].privateAddress = 'discard'; frame.items[0].name = 'Forged name'; frame.privateAddress = 'discard';

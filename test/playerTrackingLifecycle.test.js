@@ -29,7 +29,7 @@ async function fixture(t, options = {}) {
     reader.status = { status, trackingSession }; reader.emit('status', reader.status);
   };
   reader.stop = () => { reader.pid = null; reader.update('stopped', null); };
-  const tracking = new PlayerTracking({ directory, reader, now: () => now,
+  const tracking = new PlayerTracking({ directory, reader, now: () => now, log: options.log,
     getState: options.getState || (() => state), getAccountId: options.getAccountId || (() => account), getVersion: () => 'feed',
     canShowAnonymousOverworld: options.canShowAnonymousOverworld, isPlayerAreaCurrent: options.isPlayerAreaCurrent,
     getAnonymousDungeonVisit: options.getAnonymousDungeonVisit,
@@ -206,6 +206,31 @@ test('support report distinguishes map placement without sharing locations or ch
   f.account = null; f.tracking.refresh();
   assert.equal(report().mapStatus, 'waiting-for-login');
   assert.equal(report().loginRecognized, false);
+});
+
+test('file diagnostics distinguish a silent reader, a pose gated by the game log, and the first map position', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const events = [], f = await fixture(t, { log: (event, fields) => events.push({ event, ...fields }) });
+  f.reader.getLogDiagnostics = () => ({ readerStage: 'checking-game-image' });
+  f.reader.update('searching', null);
+  f.now = 25000; t.mock.timers.tick(15000);
+  const progress = () => events.filter(entry => entry.event === 'tracking.progress');
+  assert.equal(progress().length, 1);
+  assert.equal(progress()[0].readerStage, 'checking-game-image');
+  assert.equal(progress()[0].receivedPoses, 0);
+  f.reader.getLogDiagnostics = () => ({ readerStage: 'tracking' });
+  f.reader.update('tracking'); f.account = null; f.pose();
+  f.now = 40000; t.mock.timers.tick(15000);
+  assert.equal(progress()[1].poseWait, 'waiting-for-login');
+  assert.equal(progress()[1].receivedPoses, 1);
+  assert.equal(progress()[1].acceptedPoses, 0);
+  f.now = 910000; f.account = 'private-account'; f.pose(); f.pose();
+  const fixes = events.filter(entry => entry.event === 'tracking.first-map-position');
+  assert.equal(fixes.length, 1);
+  assert.equal(fixes[0].firstMapPositionMs, 900000);
+  assert.equal(fixes[0].mapPlacement, 'overworld');
+  assert.equal(fixes[0].acceptedPoses, 1);
+  assert.doesNotMatch(JSON.stringify(events), /private-account|process-one|world-one|"position"|"heading"/);
 });
 
 test('a current Midrath entry can show a live marker before login identity is known', async t => {

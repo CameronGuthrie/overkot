@@ -2,6 +2,7 @@
 // No test bootstrap, unpacked runtime, or app.isPackaged override is used.
 // Add --market after the executable path to check Market/Connections instead.
 // Add --titles to check Title Tracker in a normal stable build with no network.
+// Add --position-diagnostics to verify the file written beside the outer EXE.
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -15,7 +16,8 @@ const { spawn } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const marketCheck = process.argv.includes('--market');
 const titlesCheck = process.argv.includes('--titles');
-assert.ok(!(marketCheck && titlesCheck), 'Choose one portable check mode.');
+const diagnosticsCheck = process.argv.includes('--position-diagnostics');
+assert.ok([marketCheck, titlesCheck, diagnosticsCheck].filter(Boolean).length <= 1, 'Choose one portable check mode.');
 const portable = path.resolve(process.argv[2] || path.join(root, 'dist-beta', 'title-tracker',
   'overkot-title-tracker-beta-0.0.13-beta.title-tracker.1.exe'));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -92,7 +94,17 @@ async function main() {
   assert.ok(fs.statSync(portable).isFile(), 'Portable executable exists');
   const outputRoot = path.join(root, 'output');
   fs.mkdirSync(outputRoot, { recursive: true });
-  const out = fs.mkdtempSync(path.join(outputRoot, marketCheck ? 'market-portable-' : titlesCheck ? 'titles-portable-' : 'wiki-portable-'));
+  const mode = diagnosticsCheck ? 'position-diagnostics' : marketCheck ? 'market' : titlesCheck ? 'titles' : 'wiki';
+  const out = fs.mkdtempSync(path.join(outputRoot, mode + '-portable-'));
+  let launcher = portable;
+  if (diagnosticsCheck) {
+    // An empty directory makes each run independent of prior or concurrent
+    // diagnostic sessions. Test a launcher directory containing spaces.
+    const directory = path.join(out, 'portable copy');
+    fs.mkdirSync(directory);
+    launcher = path.join(directory, path.basename(portable));
+    fs.copyFileSync(portable, launcher);
+  }
   const local = path.join(out, 'local');
   const roaming = path.join(out, 'roaming');
   const profile = path.join(out, 'electron-profile');
@@ -110,8 +122,8 @@ async function main() {
     automaticUpdates: false, enableAlertSound: false, eeLogPath: log,
     showOnlyWhenGameFocused: false,
     tutorialCompleted: { app: true, wiki: true, market: true, 'title-tracker': true },
-    widgetVisibility: marketCheck ? { market: true } : titlesCheck ? {} : { wiki: true },
-    widgetOpen: marketCheck || titlesCheck ? {} : { wiki: true },
+    widgetVisibility: marketCheck ? { market: true } : titlesCheck || diagnosticsCheck ? {} : { wiki: true },
+    widgetOpen: marketCheck || titlesCheck || diagnosticsCheck ? {} : { wiki: true },
     widgetDocked: { wiki: false, 'title-tracker': true }, dockParadigmVersion: 1,
   });
   const port = await freePort();
@@ -120,7 +132,7 @@ async function main() {
     normalPortableLaunch: true, out, controls: [] };
   const launchEnv = { ...process.env };
   delete launchEnv.ELECTRON_RUN_AS_NODE;
-  if (titlesCheck) {
+  if (titlesCheck || diagnosticsCheck) {
     // The released app must use its bundled catalog, without the local beta
     // switch, AWS tooling, saved game credentials or a successful HTTP fetch.
     delete launchEnv.OVERKOT_BUILD_CHANNEL;
@@ -133,9 +145,9 @@ async function main() {
     launchEnv.ALL_PROXY = 'http://127.0.0.1:1';
     launchEnv.NO_PROXY = '127.0.0.1,localhost';
   }
-  const child = spawn(portable, [`--remote-debugging-address=127.0.0.1`,
+  const child = spawn(launcher, [`--remote-debugging-address=127.0.0.1`,
     `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`], {
-    cwd: root, env: launchEnv, windowsHide: false,
+    cwd: diagnosticsCheck ? out : root, env: launchEnv, windowsHide: diagnosticsCheck,
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let launchError;
@@ -145,6 +157,7 @@ async function main() {
   const exited = new Promise(resolve => child.once('exit', resolve));
   const clients = [];
   let mainClient;
+  let diagnosticFile;
   async function targets() {
     if (launchError) throw launchError;
     if (child.exitCode !== null) throw new Error('Portable exited early: ' + child.exitCode);
@@ -163,18 +176,32 @@ async function main() {
     const mainTarget = await clientFor(/\/index\.html$/, 'portable main window');
     mainClient = mainTarget.client;
     summary.mainURL = mainTarget.target.url;
-    if (titlesCheck) {
-      await until(() => mainClient.evaluate('!!window.api?.getTitleTracker'), 'main preload ready');
+    if (titlesCheck || diagnosticsCheck) {
       const filename = fileURLToPath(mainTarget.target.url);
       const archiveEnd = filename.toLowerCase().indexOf('.asar' + path.sep);
       assert.ok(archiveEnd !== -1, 'The normally launched portable is using app.asar');
       const archive = filename.slice(0, archiveEnd + '.asar'.length);
       const { extractFile } = require('@electron/asar');
       const channel = JSON.parse(extractFile(archive, 'src/build-channel.json').toString('utf8'));
-      assert.equal(channel.channel, 'stable', 'This is the normal release channel');
+      assert.equal(channel.channel, 'stable');
       assert.equal(channel.titleTrackerEnabled, true);
-      assert.equal(channel.localOnly, false);
       summary.buildChannel = channel;
+      if (diagnosticsCheck) {
+        assert.equal(channel.localOnly, true);
+        assert.equal(channel.positionDiagnostics, true);
+        assert.equal(channel.automaticAppUpdates, false);
+        const helpers = fs.readdirSync(path.join(path.dirname(archive), 'bin')).sort();
+        assert.deepEqual(helpers, ['overkot-mouse-shortcuts.exe', 'overkot-position-reader.exe']);
+        const directory = path.dirname(launcher);
+        const files = fs.readdirSync(directory).filter(name => /^overkot-position-.*\.log$/.test(name));
+        assert.equal(files.length, 1, 'Exactly one session log beside the portable launcher');
+        diagnosticFile = path.join(directory, files[0]);
+        await until(() => fs.readFileSync(diagnosticFile, 'utf8').includes('"event":"system.sample"'), 'first periodic system sample', 45000);
+        summary.ok = true;
+        return;
+      }
+      assert.equal(channel.localOnly, false);
+      await until(() => mainClient.evaluate('!!window.api?.getTitleTracker'), 'main preload ready');
       assert.equal(await mainClient.evaluate('window.i18n.titleTrackerEnabled'), true);
       await mainClient.evaluate('window.api.openWidgets()');
       const { client: picker } = await clientFor(/\/widgets-window\.html$/, 'packaged Widgets picker');
@@ -323,6 +350,26 @@ async function main() {
       summary.forcedCleanup = true;
     }
     summary.launcherExitCode = child.exitCode;
+    if (diagnosticsCheck && summary.ok) {
+      try {
+        assert.equal(summary.forcedCleanup, undefined, 'The app must close normally to flush its final event');
+        assert.equal(child.exitCode, 0);
+        const content = fs.readFileSync(diagnosticFile, 'utf8');
+        assert.ok(content.endsWith('\n'));
+        const records = content.trimEnd().split('\n').map(line => JSON.parse(line));
+        assert.equal(records[0].event, 'app.start');
+        assert.ok(records.some(row => row.event === 'app.ready'));
+        assert.equal(records.at(-1).event, 'app.quit');
+        const sample = records.find(row => row.event === 'system.sample');
+        assert.ok(sample.intervalMs >= 14900 && sample.appRssMiB > 0 && Number.isFinite(sample.maxLoopDelayMs));
+        assert.ok(!/(?:[a-z]:[\\/]|\\\\[^\\]+\\|file:\/\/)/i.test(content), 'The shareable log must omit filesystem paths');
+        summary.logEvents = records.length;
+        summary.systemSampleMs = sample.intervalMs;
+      } catch (error) {
+        summary.ok = false;
+        summary.error = error.stack;
+      }
+    }
     fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
     console.log(JSON.stringify(summary));
     process.exitCode = summary.ok ? 0 : 1;
