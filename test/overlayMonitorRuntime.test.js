@@ -43,7 +43,8 @@ test('startup checks once and announces the available version without downloadin
     check() { checks++; return Promise.resolve(); }
     sessionEnding() {}
   }
-  const context = vm.createContext({ path, Updater: FakeUpdater, updater: null, IS_BETA: false, services: { releases: 'https://updates.example' },
+  const context = vm.createContext({ path, Updater: FakeUpdater, updater: null, IS_BETA: false, POSITION_DIAGNOSTICS: false,
+    services: { releases: 'https://updates.example' },
     app: { isPackaged: true, on() {} }, process: { platform: 'win32', env: {}, resourcesPath: 'fixture' },
     require: () => ({ existsSync: () => true }), log() {}, updateWindow: null,
     config: { get: () => true }, BrowserWindow: { getAllWindows: () => [] },
@@ -56,4 +57,8 @@ test('startup checks once and announces the available version without downloadin
   assert.equal(checks, 1);
   vm.runInContext("updater.emit('changed', {phase:'available',version:'9.8.7'}); updater.emit('changed', {phase:'ready',version:'9.8.7'})", context);
   assert.deepEqual(notifications, [false], 'The update notice opens once without taking focus');
+  context.POSITION_DIAGNOSTICS = true;
+  vm.runInContext('startAppUpdates()', context);
+  assert.equal(options.supported, false);
+  assert.equal(checks, 1, 'The local diagnostics build skips app update checks');
 });
