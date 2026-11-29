@@ -1,6 +1,13 @@
 {
   "versions": [
     {
+      "version": "v0.0.26",
+      "changes": [
+        "Fixed a delay on Windows that could leave the map searching for your player position.",
+        "Overkot now keeps its system tray icon visible while running, even when Soulframe is closed. Right-click the icon and choose Show overlay to open the launcher or Quit to close Overkot."
+      ]
+    },
+    {
       "version": "v0.0.25",
       "changes": [
         "Fixed missing weapon-drop markers on the minimap and expanded map. Nearby weapons now appear in Midrath and dungeons.",
