@@ -116,6 +116,10 @@ Module._load = function(request, parent, isMain) {
   } };
   if (request.endsWith('/modules/dungeonWatcher')) return { DungeonWatcher: class {
     start() {} stop() {} getState() { return { active: false, status: 'outside' }; }
+    getPlayerAccountId() { return null; }
+    canUseAreaWithoutAccount() { return false; }
+    getAnonymousDungeonVisit() { return null; }
+    isPlayerAreaCurrent() { return false; }
   } };
   for (const [module, exported] of [['arenaWatcher', 'ArenaWatcher'], ['ancestorWatcher', 'AncestorWatcher']]) {
     if (request.endsWith('/modules/' + module)) return { [exported]: class { start() {} stop() {} } };
@@ -215,12 +219,21 @@ app.whenReady().then(async () => {
   assert.equal(hint.isFocusable(), false, 'The reminder cannot acquire native focus');
   assert.equal(mousePolicy.get(hint), true, 'The reminder passes mouse input through');
   assert.match(await evaluate(hint, "document.getElementById('focus-hotkey').textContent"), /Alt\s*\+\s*F1/);
+  const reminderLayout = await evaluate(hint, `({ edge: document.getElementById('focus-reminder').dataset.edge,
+    caps: [...document.querySelectorAll('#focus-hotkey kbd')].map(cap => cap.textContent),
+    message: document.getElementById('focus-message').textContent,
+    contentFits: document.querySelector('.reminder-copy').getBoundingClientRect().bottom
+      <= document.querySelector('.reminder-bubble').getBoundingClientRect().bottom })`);
+  assert.equal(reminderLayout.edge, phase === 'first' ? 'center' : 'bottom');
+  assert.deepEqual(reminderLayout.caps, ['Alt', 'F1']);
+  assert.match(reminderLayout.message, /interact with its dock and widgets.*return control to your game/);
+  assert.equal(reminderLayout.contentFits, true);
   const bounds = hint.getBounds(), display = screen.getDisplayMatching(bounds);
   assert.ok(bounds.x >= display.bounds.x && bounds.y >= display.bounds.y
     && bounds.x + bounds.width <= display.bounds.x + display.bounds.width
     && bounds.y + bounds.height <= display.bounds.y + display.bounds.height, 'The entire reminder fits on its display');
   await capture(hint, 'focus-reminder');
-  checks.push('startup reminder shows the configured chord and is native nonfocusable/click-through');
+  checks.push('startup instructions are prominent before the app tour and stay native nonfocusable/click-through');
   if (phase === 'first') {
     assert.equal((await state(main)).status, 'waiting', 'The launch hint remains visible while waiting for the game');
     await evaluate(main, 'window.api.saveConfig({ hideWhenGameClosed: false })');

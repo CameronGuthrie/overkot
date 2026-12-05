@@ -296,7 +296,7 @@ app.whenReady().then(async () => {
   tutorial.destroy();
   checks.push('packaged shared tutorial catalogue, configured chord, Next/Back, reachable navigation and completion/close preload bridge');
 
-  const reminder = makeWindow(330, 110, 'src/renderer/focus-reminder-preload.js', { transparent: true, backgroundColor: '#00000000' });
+  const reminder = makeWindow(520, 224, 'src/renderer/focus-reminder-preload.js', { transparent: true, backgroundColor: '#00000000' });
   reminder.setIgnoreMouseEvents(true);
   await reminder.loadFile(path.join(archive, 'src/renderer/focus-reminder.html'));
   reminder.webContents.send('focus-reminder:state', { edge: 'bottom', arrowOffset: 28, hotkey: 'Alt+F1', warning: '' });
@@ -308,7 +308,7 @@ app.whenReady().then(async () => {
   assert.equal(reminderState.appApi, 'undefined', 'The reminder does not expose application mutation IPC');
   assert.equal(reminderState.mouse, 'none');
   assert.equal(reminder.isFocusable(), false);
-  assert.match(reminderState.message, /Alt \+ F1 to focus/);
+  assert.match(reminderState.message, /Alt \+ F1 to focus.*return control to your game/);
   assert.deepEqual(reminderState.overflow, [false, false]);
   await capture(reminder, 'focus-reminder');
   reminder.destroy();

@@ -31,6 +31,7 @@ function overlayContext(values) {
     configureOverlayPopout, refreshOverlayStack, applyOverlayMousePolicy() {}, scheduleAppTutorial() {},
     raiseAlertWindows() {}, refreshOverlayWindowStack() {}, syncAlertVisibility() {},
     focusReminder: null, launchFocusChordUsed: false, requestWidgetTutorial() {},
+    isTutorialComplete: require('../src/modules/tutorials').isTutorialComplete,
     createFocusReminder: () => ({ start() {}, dispose() {}, dismiss() {} }), ...values });
 }
 

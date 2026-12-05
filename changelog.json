@@ -1,6 +1,15 @@
 {
   "versions": [
     {
+      "version": "v0.0.27",
+      "changes": [
+        "Restored live player location on the minimap and expanded map after recent Soulframe hotfixes.",
+        "Fixed a Windows update issue that could leave two copies of Overkot open. Launching Overkot again now brings the running overlay forward.",
+        "Added a larger startup reminder showing your shortcut for using the dock and widgets and how to return control to Soulframe. Before you complete the intro tour, the reminder appears near the top of the screen.",
+        "Weapon markers on both maps now follow what your Soulframe client shows. Drops hidden from you in multiplayer stay off your maps."
+      ]
+    },
+    {
       "version": "v0.0.26",
       "changes": [
         "Fixed a delay on Windows that could leave the map searching for your player position.",

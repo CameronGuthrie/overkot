@@ -51,8 +51,19 @@ function fixture(platform = 'win32', options = {}) {
     setHotkey: value => { hotkey = value; }, setWarning: value => { warning = value; } };
 }
 
-test('one passive cold-launch bubble expires after 60 seconds without renewing after hide or config changes', () => {
-  const f = fixture();
+test('the first-use reminder is centred above the middle of its own display', () => {
+  const display = { x: -1024, y: -768, width: 1024, height: 768 };
+  for (const edge of ['top', 'bottom', 'left', 'right']) {
+    const placement = reminderPlacement(railBounds(display, edge), display, edge, true);
+    assert.equal(placement.edge, 'center');
+    const { x, y, width, height } = placement.bounds;
+    assert.equal(x + width / 2, display.x + display.width / 2);
+    assert.ok(y > display.y && y + height <= display.y + display.height / 2);
+  }
+});
+
+test('one passive startup reminder expires after 60 seconds without renewing after hide or config changes', () => {
+  const f = fixture('win32', { prominent: true });
   f.reminder.start();
   const win = f.windows[0];
   assert.equal(win.options.focusable, false);
@@ -62,6 +73,10 @@ test('one passive cold-launch bubble expires after 60 seconds without renewing a
   assert.equal(f.scheduled.length, 0, 'Do not spend the deadline waiting for the renderer');
   win.emit('ready-to-show');
   assert.equal(win.visible, true);
+  assert.equal(win.messages.at(-1)[1].edge, 'center');
+  assert.match(win.messages.at(-1)[1].labels.tourAppFocusBody, /return control to your game/);
+  f.refresh();
+  assert.equal(win.messages.length, 1, 'An unchanged live announcement stays untouched');
   assert.equal(f.scheduled[0].delay, REMINDER_DURATION_MS);
   f.setShow(false); f.refresh();
   assert.equal(win.visible, false);

@@ -1,4 +1,7 @@
 'use strict';
+
+const focusInstruction = 'Press {shortcut} to focus the overlay and interact with its dock and widgets. Press it again or Escape to return control to your game.';
+
 window.focusReminder.onState(state => {
   const reminder = document.getElementById('focus-reminder');
   const labels = state.labels || {};
@@ -8,15 +11,26 @@ window.focusReminder.onState(state => {
   reminder.dataset.edge = state.edge;
   reminder.style.setProperty('--arrow-offset', `${state.arrowOffset}px`);
   const message = document.getElementById('focus-message');
+  const detail = document.getElementById('focus-detail');
+  detail.hidden = !state.warning;
   if (state.warning) {
     message.textContent = labels.focusUnavailable || 'Your focus shortcut is unavailable.';
-    document.getElementById('focus-detail').textContent = labels.focusTrayHint || 'Open Overkot from the tray, then choose another shortcut in Settings → Overlay.';
+    detail.textContent = labels.focusTrayHint || 'Open Overkot from the tray, then choose another shortcut in Settings → Overlay.';
   } else {
-    const [before, after] = (labels.focusPress || 'Press {hotkey} to focus').split('{hotkey}');
-    const hotkey = document.createElement('kbd');
+    const instruction = labels.tourAppFocusBody?.includes('{shortcut}') ? labels.tourAppFocusBody : focusInstruction;
+    const [before, after] = instruction.split('{shortcut}');
+    const hotkey = document.createElement('span');
     hotkey.id = 'focus-hotkey';
-    hotkey.textContent = String(state.hotkey || 'Shift+F1').split('+').join(' + ');
+    hotkey.dir = 'ltr';
+    const binding = String(state.hotkey || 'Shift+F1');
+    hotkey.classList.toggle('long-shortcut', binding.length > 24);
+    const keys = binding.split('+');
+    keys.forEach((key, index) => {
+      if (index) hotkey.append(' + ');
+      const cap = document.createElement('kbd');
+      cap.textContent = key;
+      hotkey.append(cap);
+    });
     message.replaceChildren(before, hotkey, after);
-    document.getElementById('focus-detail').textContent = labels.focusSettingsHint || 'Change your shortcut in Settings → Overlay.';
   }
 });

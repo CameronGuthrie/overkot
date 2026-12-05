@@ -12,6 +12,8 @@ internal static partial class PlayerPositionReader
 {
     const int MaximumImageBytes = 96 * 1024 * 1024;
     const int ChunkBytes = 1024 * 1024;
+    const int PickupVisibilityOffset = 0x2e9, PickupVisibilityFlagsOffset = 0x2f0;
+    const byte PickupVisibleFlag = 0x10;
 #if !LINUX
     const int MappedChunkBytes = 32 * ChunkBytes;
 #endif
@@ -208,11 +210,17 @@ internal static partial class PlayerPositionReader
             for (int i = 0; i < expected.Length; i++) if (Bytes[offset + i] != expected[i]) return false;
             return true;
         }
-        long UniqueCode(params byte[] expected)
+        long UniqueCode(params byte[] expected) { return UniqueCode(false, expected); }
+        long UniqueCode(bool requireLeafEntry, params byte[] expected)
         {
             long result = 0;
             for (int i = Code; i <= Code + CodeSize - expected.Length; i++) if (Bytes[i] == expected[0] && Match(i, expected))
             {
+                // A leaf may start after a jump table instead of INT3 padding.
+                // In that case require an aligned entry and padding after RET
+                // to exclude the same instruction sequence inside another function.
+                if (requireLeafEntry && !(i > Code && Bytes[i - 1] == 0xcc) &&
+                    ((i & 15) != 0 || i + expected.Length == Code + CodeSize || Bytes[i + expected.Length] != 0xcc)) continue;
                 if (result != 0) return 0;
                 result = Base + i;
             }
@@ -293,7 +301,7 @@ internal static partial class PlayerPositionReader
             long local = UniqueCode(0x48, 0x8d, 0x41, 0x70, 0xc3);
             long count = UniqueCode(0x8b, 0x81, 0x08, 0x02, 0x00, 0x00, 0x48, 0xc1, 0xe8, 0x03, 0xc3);
             long worldPosition = UniqueCode(0x48, 0x8d, 0x81, 0xd0, 0x00, 0x00, 0x00, 0xc3);
-            long worldMatrix = UniqueCode(0xcc, 0x48, 0x8d, 0x81, 0xa0, 0x00, 0x00, 0x00, 0xc3);
+            long worldMatrix = UniqueCode(true, 0x48, 0x8d, 0x81, 0xa0, 0x00, 0x00, 0x00, 0xc3);
             bool supported = avatar != 0 && camera != 0 && local != 0 && count != 0 && worldPosition != 0 && worldMatrix != 0 &&
                 Pointer(RegionVtable + 0x258) == count;
             // Ground-item support is independently optional. Its registration or
@@ -308,7 +316,7 @@ internal static partial class PlayerPositionReader
                 store = NamedType("SFWeaponStoreItem"), weapon = NamedType("SFWeapon");
             if (drop == null || pickup == null || store == null || weapon == null || drop.Parent != pickup.Type) return;
             long dropVtable = FactoryVtable(drop), storeVtable = FactoryVtable(store);
-            if (dropVtable == 0 || storeVtable == 0 || !IsData(dropVtable + 0x5b0)) return;
+            if (dropVtable == 0 || storeVtable == 0 || !IsData(dropVtable + 0x5b0) || !SupportsPickupVisibility(dropVtable)) return;
             long generator = Pointer(dropVtable + 0x5b0);
             if (!IsCode(generator) || !IsCode(generator + 0x140)) return;
             int referenceOffset = 0, weaponOffset = 0, start = (int)(generator - Base);
@@ -345,6 +353,22 @@ internal static partial class PlayerPositionReader
             DropsSupported = true;
             if (WorldDropShiny.TryCreate(Bytes, Base, RegionVtable, DropVtable, out ShinyProfile))
                 ResourceManager = ShinyProfile.ResourceManager;
+        }
+
+        bool SupportsPickupVisibility(long vtable)
+        {
+            // PickUp.Hide and PickUp.Show use these inherited visibility setters.
+            // Check the write to the requested byte, the local flag comparison
+            // and dispatch, then the local flag update in the second setter.
+            long requested = Pointer(vtable + 0x2d0), effective = Pointer(vtable + 0x2d8);
+            if (!IsCode(requested) || !IsCode(requested + 0xd8) ||
+                !IsCode(effective) || !IsCode(effective + 0x2b)) return false;
+            int first = (int)(requested - Base), second = (int)(effective - Base);
+            return Match(first + 0x40, 0x40, 0x88, 0xbb, 0xe9, 0x02, 0x00, 0x00) &&
+                Match(first + 0xa5, 0x0f, 0xb6, 0x83, 0xf0, 0x02, 0x00, 0x00, 0xc0, 0xe8, 0x04, 0x24, 0x01, 0x3a, 0x01) &&
+                Match(first + 0xd2, 0x48, 0xff, 0xa0, 0xd8, 0x02, 0x00, 0x00) &&
+                Match(second + 0x15, 0x80, 0xa1, 0xf0, 0x02, 0x00, 0x00, 0xef, 0x0f, 0xb6, 0xc2, 0xc0, 0xe0, 0x04,
+                    0x33, 0xdb, 0x08, 0x81, 0xf0, 0x02, 0x00, 0x00);
         }
     }
 
@@ -672,9 +696,17 @@ internal static partial class PlayerPositionReader
             return path;
         }
 
+        bool IsVisiblePickup(long entity)
+        {
+            const int flags = PickupVisibilityFlagsOffset - PickupVisibilityOffset;
+            return Read(entity + PickupVisibilityOffset, smallBuffer, flags + 1) &&
+                smallBuffer[0] == 1 && (smallBuffer[flags] & PickupVisibleFlag) != 0;
+        }
+
         WorldDrop ReadWorldDrop(long entity, float[] playerPosition, long region)
         {
-            if (!DynamicReadable(entity, profile.StoreReferenceOffset + 16) || Pointer(entity) != profile.DropVtable) return null;
+            if (!DynamicReadable(entity, profile.StoreReferenceOffset + 16) || Pointer(entity) != profile.DropVtable ||
+                !IsVisiblePickup(entity)) return null;
             // Pickups legitimately scale their world matrix (the live Stultin
             // is 1.3x). Use the already verified Entity world-position getter;
             // a unit-length avatar orientation check would reject real loot.
@@ -696,7 +728,8 @@ internal static partial class PlayerPositionReader
             bool value;
             bool? shiny = profile.ShinyProfile != null && profile.ShinyProfile.TryRead(Read, region, entity, store, ResolveLoadedResource, out value)
                 ? (bool?)value : null;
-            if (Pointer(entity + profile.StoreReferenceOffset) != handle || Pointer(handle) != store) return null;
+            if (Pointer(entity + profile.StoreReferenceOffset) != handle || Pointer(handle) != store ||
+                !IsVisiblePickup(entity)) return null;
             return new WorldDrop { Entity = entity, ItemType = path, Position = position, DistanceSquared = distance, Shiny = shiny };
         }
 

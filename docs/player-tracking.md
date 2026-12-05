@@ -79,6 +79,8 @@ player/avatar references, camera and world transforms, and a unique character
 before emitting a pose. Layout changes can still require a reader update.
 Normal-permission live validation succeeded against hotfix `2026.11.13.15.34`,
 including its relocated getters and shifted player vtable.
+Windows validation against `2026.12.04.15.15` confirmed live map positions in
+Midrath after the compiler placed the world-matrix getter after a jump table.
 
 On Windows, run Soulframe, its launcher and Overkot normally under the same
 Windows account. Settings → Overlay → Player location reports when Windows

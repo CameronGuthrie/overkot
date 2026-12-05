@@ -28,10 +28,15 @@ internal static class ProfileChecks {
   public byte[] HeaderBytes, Bytes;
   public long Base;
   public int Code, Data, Metadata, Size = 0x10000;
-  public int[] Records = new int[5], Registrations = new int[5], Factories = new int[5], Vtables = new int[5];
+  public int[] Records = new int[9], Registrations = new int[9], Factories = new int[9], Vtables = new int[9];
   public int[] Getters = new int[6];
   public object Profile;
-  public static readonly string[] Names = {"HumanPlayer","SFHumanPlayer","ContextImpl","RegionMgrImpl","LevelInfo"};
+  public static readonly string[] Names = {
+   "HumanPlayer","SFHumanPlayer","ContextImpl","RegionMgrImpl","LevelInfo",
+   "PickUp","StoreItemPickUp","SFWeaponStoreItem","SFWeapon"
+  };
+  public int RequestedVisibility { get { return Code+0x2100; } }
+  public int EffectiveVisibility { get { return Code+0x2300; } }
   public Image(int seed) {
    Base = seed % 2 == 0 ? 0x140000000L : 0x7ff712340000L;
    Code = seed % 2 == 0 ? 0x1000 : 0xa000;
@@ -72,6 +77,35 @@ internal static class ProfileChecks {
    }
    I64(Bytes,Vtables[3]+0x258,Base+Getters[3]);
   }
+  public void AddDropProfile() {
+   const int pickup=5, drop=6, store=7, weapon=8;
+   for(int i=pickup;i<=weapon;i++) {
+    Records[i]=Metadata+0x800+(i-pickup)*0x100;
+    Registrations[i]=Code+0xa00+(i-pickup)*0x100;
+    Factories[i]=Code+0x1600+(i-pickup)*0x100;
+    Vtables[i]=Data+0x1800+(i-pickup)*0x600;
+    int parent=i==drop?Records[pickup]:Metadata+0x2300+(i-pickup)*0x100;
+    I64(Bytes,Records[i],Base+Data+0x3000);I64(Bytes,Records[i]+0x18,Base+parent);
+    for(int slot=0;slot<12;slot++) I64(Bytes,Vtables[i]+slot*8,Base+Code+0x4800);
+    Put(Bytes,Data+0x100+i*0x40,Encoding.ASCII.GetBytes(Names[i]+"\\0"));
+    Registration(i,Registrations[i],Records[i],parent);
+    Lea(Factories[i],0x48,0x05,Vtables[i]);Put(Bytes,Factories[i]+7,0x48,0x89,0x03);
+   }
+   I64(Bytes,Vtables[drop]+0x2d0,Base+RequestedVisibility);
+   I64(Bytes,Vtables[drop]+0x2d8,Base+EffectiveVisibility);
+   Put(Bytes,RequestedVisibility+0x40,0x40,0x88,0xbb,0xe9,0x02,0,0);
+   Put(Bytes,RequestedVisibility+0xa5,0x0f,0xb6,0x83,0xf0,0x02,0,0,0xc0,0xe8,0x04,0x24,0x01,0x3a,0x01);
+   Put(Bytes,RequestedVisibility+0xd2,0x48,0xff,0xa0,0xd8,0x02,0,0);
+   Put(Bytes,EffectiveVisibility+0x15,0x80,0xa1,0xf0,0x02,0,0,0xef,0x0f,0xb6,0xc2,0xc0,0xe0,0x04,0x33,0xdb,0x08,0x81,0xf0,0x02,0,0);
+   int generator=Code+0x2500, name=Code+0x2800, intern=Code+0x2900;
+   I64(Bytes,Vtables[drop]+0x5b0,Base+generator);
+   Put(Bytes,generator,0x48,0x8b,0x81,0x60,0x09,0,0,0x48,0x8b,0x10,0x48,0x85,0xd2,0x0f,0x84,0,0,0,0,0x48,0x8b,0x52,0x28);
+   I32(Bytes,Registrations[drop]+13,name-Registrations[drop]-17);
+   Put(Bytes,name,0x48,0x89,0x5c,0x24,0x08,0x57,0x48,0x83,0xec,0x20);
+   Bytes[name+0x1e]=0xe8;I32(Bytes,name+0x1f,intern-name-0x23);
+   Put(Bytes,intern,0x48,0x8b,0x05);I32(Bytes,intern+3,Metadata+0x2700-intern-7);
+   Put(Bytes,intern+7,0x0f,0xb7,0xd1,0x48,0xc1,0xe2,0x04,0x48,0xc1,0xe9,0x10,0x48,0x03,0x0c,0x02);
+  }
   public void Section(int index,string name,int start,int size,uint flags) {
    int offset=0x188+index*40;Put(HeaderBytes,offset,Encoding.ASCII.GetBytes(name));
    I32(HeaderBytes,offset+8,size);I32(HeaderBytes,offset+12,start);Put(HeaderBytes,offset+36,BitConverter.GetBytes(flags));
@@ -80,7 +114,7 @@ internal static class ProfileChecks {
   public void Registration(int index,int at,int record,int parent) {
    Lea(at,0x48,0x15,Data+0x100+index*0x40);Put(Bytes,at+7,0x48,0x8d,0x4c,0x24,0x50,0xe8);I32(Bytes,at+13,Code+0x4900-at-17);
    Lea(at+0x11,0x48,0x15,Data+0x100+index*0x40);Put(Bytes,at+0x18,0x48,0x8d,0x4c,0x24,0x58,0x8b,0x18,0xe8);I32(Bytes,at+0x20,Code+0x4900-at-0x24);
-   Lea(at+0x2c,0x48,0x0d,Factories[index]);Put(Bytes,at+0x33,0xc7,0x44,0x24,0x30);I32(Bytes,at+0x37,new int[]{0x15d0,0x3c90,0x158,0x9d0,0x1210}[index]);
+   Lea(at+0x2c,0x48,0x0d,Factories[index]);Put(Bytes,at+0x33,0xc7,0x44,0x24,0x30);I32(Bytes,at+0x37,new int[]{0x15d0,0x3c90,0x158,0x9d0,0x1210,0x960,0x990,0x48,0x2000}[index]);
    Lea(at+0x3b,0x4c,0x0d,parent);Put(Bytes,at+0x42,0x48,0x89,0x4c,0x24,0x28,0x44,0x8b,0xc3,0x8b,0x10);
    Lea(at+0x4c,0x48,0x0d,record);Put(Bytes,at+0x53,0xc6,0x44,0x24,0x20,0x00,0xe8);I32(Bytes,at+0x59,Code+0x4a00-at-0x5d);
   }
@@ -132,14 +166,34 @@ internal static class ProfileChecks {
   var repeat=new Image(0);repeat.Registration(1,repeat.Code+0x800,repeat.Records[1],repeat.Records[0]);Require(Resolve(repeat.Profile),"identical registration aliases");
   var interior=new Image(0);Array.Copy(interior.Bytes,interior.Getters[5],interior.Bytes,interior.Code+0x4700,8);
   Put(interior.Bytes,interior.Code+0x46fe,0xcd,0x2c);Require(Resolve(interior.Profile),"interior assertion suffix is not a second leaf matrix getter");
+  var afterTable=new Image(0);
+  Put(afterTable.Bytes,afterTable.Getters[5]-4,0xfd,0xbb,0x14,0x00);
+  afterTable.Bytes[afterTable.Getters[5]+8]=0xcc;
+  Array.Copy(afterTable.Bytes,afterTable.Getters[5],afterTable.Bytes,afterTable.Code+0x470b,9);
+  Put(afterTable.Bytes,afterTable.Code+0x4709,0xcd,0x2c);
+  Require(Resolve(afterTable.Profile),"aligned leaf after a jump table excludes the interior assertion suffix");
+  Array.Copy(afterTable.Bytes,afterTable.Getters[5],afterTable.Bytes,afterTable.Code+0x4700,9);
+  Require(!Resolve(afterTable.Profile),"ambiguous aligned leaf matrix getter");
  }
  static void BoundaryThunk() {
   var image=new Image(1);image.Lea(image.Registrations[1]+0x2c,0x48,0x0d,image.Code+0x5000-1);image.Bytes[image.Code+0x5000-1]=0xe9;
   Require(!Resolve(image.Profile),"truncated tail jump");
  }
+ static void DropVisibility() {
+  Action<Action<Image>,bool,string> verify=delegate(Action<Image> change,bool supported,string name) {
+   var image=new Image(1);image.AddDropProfile();change(image);
+   Require(Resolve(image.Profile),"player profile survives: "+name);
+   Require((bool)Type.GetField("DropsSupported").GetValue(image.Profile)==supported,name);
+  };
+  verify(i=>{},true,"paired pickup visibility writes");
+  verify(i=>i.Bytes[i.RequestedVisibility+0x43]=0xea,false,"requested visibility field moved");
+  verify(i=>i.Bytes[i.RequestedVisibility+0xd5]=0xe0,false,"requested setter calls the wrong local slot");
+  verify(i=>i.Bytes[i.EffectiveVisibility+0x21]=0x05,false,"effective visibility bit changed");
+  verify(i=>I64(i.Bytes,i.Vtables[6]+0x2d8,i.Base+i.Data),false,"effective setter is outside code");
+ }
  static int Main(string[] args) {
   try {
-   if(args[0]=="relocations")Relocations();else if(args[0]=="headers")InvalidHeaders();else if(args[0]=="evidence")InvalidEvidence();else if(args[0]=="boundary")BoundaryThunk();else return 2;
+   if(args[0]=="relocations")Relocations();else if(args[0]=="headers")InvalidHeaders();else if(args[0]=="evidence")InvalidEvidence();else if(args[0]=="boundary")BoundaryThunk();else if(args[0]=="drops")DropVisibility();else return 2;
    Console.WriteLine(args[0]+" passed");return 0;
   } catch(Exception error) {Console.Error.WriteLine(error);return 1;}
  }
@@ -160,6 +214,7 @@ for (const [mode, description] of [
   ['headers', 'rejects malformed, overlapping, ambiguous and incompatible PE images'],
   ['evidence', 'rejects conflicting registrations, changed ancestry, layouts and vtable evidence'],
   ['boundary', 'rejects truncated factory thunks without reading beyond the code section'],
+  ['drops', 'keeps player tracking available when pickup visibility evidence changes'],
 ]) {
   test(`native profile ${description}`, { skip: process.platform !== 'win32' }, () => {
     const result = spawnSync(executable, [mode], { encoding: 'utf8', windowsHide: true, timeout: 10000 });

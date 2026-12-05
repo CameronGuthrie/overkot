@@ -5,7 +5,11 @@
  * threads for game detection, memory scanning, log watching, and API polling.
  */
 
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, globalShortcut, session, protocol } = require('electron');
+const { app, autoUpdater, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, globalShortcut, session, protocol } = require('electron');
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+  return;
+}
 const path = require('path');
 const { services } = require('./modules/serviceConfig');
 const { IS_BETA, TITLE_TRACKER_ENABLED } = require('./modules/buildChannel');
@@ -755,17 +759,23 @@ app.on('will-quit', () => {
 
 let marketShutdownStarted = false;
 let marketShutdownComplete = false;
+let restartingForUpdate = false;
+if (process.platform === 'win32') {
+  autoUpdater.on('before-quit-for-update', () => { restartingForUpdate = true; });
+}
 app.on('before-quit', event => {
   if (marketShutdownComplete) return;
-  event.preventDefault();
+  if (!restartingForUpdate) event.preventDefault();
   if (marketShutdownStarted) return;
   marketShutdownStarted = true;
   gameFocusRequest?.abort();
+  focusReminder?.dispose();
+  focusReminder = null;
   moonsteelAlertWindow.close();
   syncAlertVisibility();
-  // Release the overlay's in-game status before exiting, but slow/offline
-  // account services must never hold the app open indefinitely.
-  const timeout = setTimeout(finishMarketShutdown, 3000);
+  // NSIS is already running when electron-updater asks us to quit. Let Electron
+  // close its windows and release the instance lock without waiting for the network.
+  const timeout = restartingForUpdate ? null : setTimeout(finishMarketShutdown, 3000);
   function finishMarketShutdown() {
     if (marketShutdownComplete) return;
     clearTimeout(timeout);
@@ -774,7 +784,8 @@ app.on('before-quit', event => {
   }
   marketAccount.dispose();
   playerTracking.stop();
-  Promise.allSettled([market.dispose(), avakotAccount.dispose(), playerTracking.flush()]).then(finishMarketShutdown, finishMarketShutdown);
+  const shutdown = Promise.allSettled([market.dispose(), avakotAccount.dispose(), playerTracking.flush()]);
+  if (timeout) void shutdown.then(finishMarketShutdown);
 });
 
 function registerOverlayShortcut() {
@@ -1166,6 +1177,12 @@ function watchOverlayStack(win) {
 }
 
 // ─── App lifecycle ────────────────────────────────────────
+let showOverlayOnStartup = false;
+app.on('second-instance', () => {
+  if (marketShutdownStarted) return;
+  if (mainWindow) showOverlayFromTray();
+  else showOverlayOnStartup = true;
+});
 app.on('browser-window-created', (_event, win) => watchOverlayStack(win));
 // Disable Chromium's native Windows occlusion detection. On Windows 11 (and to
 // a lesser extent Windows 10) Chromium will sometimes decide that one of our
@@ -1283,6 +1300,7 @@ app.whenReady().then(async () => {
   registerVisibilityShortcut();
   startDockRuntime();
   startBackgroundLoop();
+  if (showOverlayOnStartup) showOverlayFromTray();
   void offerStartupLayout({
     config, dialog: require('electron').dialog,
     translations: { ...i18nTranslations.en, ...i18nTranslations[config.get('language', 'en')] },
@@ -1434,9 +1452,10 @@ function createMainWindow() {
       getWarning: () => overlayShortcutWarning,
       getLanguage: () => config.get('language', 'en'),
       getFontFamily: () => Appearance.resolve(appearanceSession.effectiveConfig()).fontFamily,
+      prominent: config.get('tutorialsEnabled', true) && !isTutorialComplete(config.get('tutorialCompleted', {}), 'app'),
       onRaised: raiseAlertWindows,
       canShow: () => !!mainWindow && !mainWindow.isDestroyed() && !overlayHiddenByUser
-        && !mainHiddenForFocus && (mainWindow.isVisible() || dockAutoHidden),
+        && !mainHiddenForFocus && !tutorialWindow?.isVisible() && (mainWindow.isVisible() || dockAutoHidden),
     });
     if (launchFocusChordUsed) focusReminder.dismiss();
     else focusReminder.start();

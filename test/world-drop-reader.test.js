@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
-test('native drop snapshots require owned live weapons, preserve opaque identity and reject stale or unsupported data', { skip: process.platform !== 'win32' }, () => {
+test('native drop snapshots require locally visible live weapons and preserve opaque identity', { skip: process.platform !== 'win32' }, () => {
   const root = path.resolve(__dirname, '..'), directory = path.join(root, '.build', 'world-drop-reader-tests');
   fs.mkdirSync(directory, { recursive: true });
   const source = path.join(directory, 'drop-walk-check.cs'), executable = path.join(directory, 'drop-walk-check.exe');
@@ -41,6 +41,7 @@ internal static class DropWalkChecks {
    Ptr(regionHandle,region);Ptr(region,module+0x1400);Ptr(region+8,module+0x4400);
    Ptr(region+0x200,table);U32(region+0x208,8);Ptr(table,entityHandle);Ptr(entityHandle,entity);
    Ptr(entity,module+0x1200);Ptr(entity+8,entityType);Ptr(entityType+0x18,module+0x4200);Ptr(entity+0x1e0,context);
+   Marshal.WriteByte(new IntPtr(entity+0x2e9),1);Marshal.WriteByte(new IntPtr(entity+0x2f0),0x11);
    // Real pickups may have scale. Only the verified world-position field is
    // needed; requiring the avatar's unit orientation would hide valid loot.
    Marshal.Copy(new float[]{1.3f,0,0,0,0,1.3f,0,0,0,0,1.3f,0,10,0,20,1},0,new IntPtr(entity+0xa0),16);
@@ -63,6 +64,14 @@ internal static class DropWalkChecks {
     Require(id=="drop-1","identity is an opaque sequence, not a pointer");
     host.GetMethod("OutputWorldDrops",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new[]{Snapshot(reader)});
     Sample(reader,avatar);Require(Id(reader)==id,"unchanged live item keeps its identity");
+    // The weapon remains in the region with unchanged type and resource
+    // references during both phases of a visibility update.
+    Marshal.WriteByte(new IntPtr(entity+0x2e9),0);Sample(reader,avatar);
+    Require(Items(reader).Count==0,"hide request drops the marker even before the local flag changes");
+    Marshal.WriteByte(new IntPtr(entity+0x2e9),1);Marshal.WriteByte(new IntPtr(entity+0x2f0),1);Sample(reader,avatar);
+    Require(Items(reader).Count==0,"an inactive local visibility flag excludes another player's loaded weapon");
+    Marshal.WriteByte(new IntPtr(entity+0x2f0),0x11);Sample(reader,avatar);
+    Require(Items(reader).Count==1&&Id(reader)!=id,"the weapon gets a fresh marker once its local visibility is confirmed");id=Id(reader);
     long resources=Allocate(32),weakOne=Allocate(8),weakTwo=Allocate(8),itemOne=Allocate(0x1d00),itemTwo=Allocate(0x1d00);
     Ptr(module+0x1500,module+0x2000);Ptr(itemOne,module+0x1500);Ptr(itemTwo,module+0x1500);Ptr(itemOne+8,weapon);Ptr(itemTwo+8,weapon);
     Ptr(weakOne,itemOne);Ptr(weakTwo,itemTwo);Ptr(resources,weakOne);Ptr(resources+8,weapon);Ptr(resources+16,weakTwo);Ptr(resources+24,weapon);

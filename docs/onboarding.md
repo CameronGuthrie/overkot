@@ -1,10 +1,13 @@
 # Tutorials and the focus reminder
 
-On each fresh launch, a small speech bubble points to the Overkot icon on the
-dock and shows your configured focus shortcut. It passes mouse input through
-and cannot take keyboard focus. It disappears when you use the shortcut or
-after 60 seconds. Hiding and restoring the overlay does not restart it.
-A launch to the tray waits until the overlay is shown before displaying it.
+On each fresh launch, a reminder shows your configured focus shortcut and
+explains how to return to the game. It appears near the upper centre of the
+overlay's display until you finish or skip the app tour. On later launches, or
+with automatic tours disabled, it appears next to the Overkot icon on the dock.
+The reminder passes mouse input through, keeps keyboard focus where it was, and
+disappears after you use the shortcut or after 60 seconds. Hiding and restoring
+the overlay keeps the original deadline. A launch to the tray waits until the
+overlay is shown before displaying the reminder.
 
 The first time you focus Overkot with the shortcut, a short tutorial explains
 the dock, widgets, layout controls, game connection and settings. Starting the

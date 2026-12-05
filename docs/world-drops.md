@@ -13,11 +13,11 @@ layer. It starts enabled. Disabling live player tracking also stops the native
 reader. Unsupported native pickup layouts leave the player tracker running and
 do not manufacture weapon markers.
 
-Markers are temporary observations, not saved points of interest or inventory
-items. Each player's map follows the pickups reported by their own game client.
-In a party, a weapon stays marked while that client continues to report it,
-including after a player picks it up. The next complete observation that omits
-the weapon removes its marker.
+Markers are temporary observations. Each player's map shows ground weapons
+that their own game client marks visible. This excludes another party member's
+private weapon even when the local client keeps its pickup loaded. The next
+complete observation removes a marker when the pickup disappears or becomes
+hidden.
 Unchanged player updates cannot prolong a weapon observation older than two
 seconds. Leaving an area, changing accounts, losing tracking or changing game
 process sessions clears the set. At most 64 pickups within 80 world units of the
@@ -48,6 +48,10 @@ Pickup discovery shares the existing bounded region-entity walk, refreshed once
 per second. Particle-count changes do not force that walk on every player sample.
 Scaled pickup models are supported through the verified world-position getter.
 Item identity comes from the pickup's stored weapon resource, not its model name.
+The pickup's native hide and show paths verify the requested visibility and
+effective local visibility fields. Both must indicate visibility for a marker.
+An unrecognised visibility layout disables the weapon layer independently of
+player tracking.
 
 Moonsteel is the generated item's named `mShiny` field. The helper replays its
 seed calculation locally using live scene and player context, after validating
