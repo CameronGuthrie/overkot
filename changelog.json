@@ -1,6 +1,13 @@
 {
   "versions": [
     {
+      "version": "v0.0.28",
+      "changes": [
+        "Fixed a Windows player tracking issue that could leave the minimap and expanded map unable to find you after joining Soulframe.",
+        "The player location report now shows how far the reader got when checking for your character."
+      ]
+    },
+    {
       "version": "v0.0.27",
       "changes": [
         "Restored live player location on the minimap and expanded map after recent Soulframe hotfixes.",

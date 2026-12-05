@@ -92,6 +92,8 @@ advanced through the selected regions in the current pass. Windows device
 allocations marked as noncached or write-combined are excluded. If a player
 object is present while its avatar or camera is still loading, the reader
 checks it again at the end of the pass before deciding whether to retry.
+The reader verifies the player's type and each required field even when the
+game places them in separate readable Windows memory regions.
 
 On Windows, the reader checks large eligible mapped regions in blocks of up
 to 32 MiB. This reduces repeated Windows queries about the same region.
@@ -103,7 +105,9 @@ For a slow search, select **Copy tracking report** under **Settings → Overlay 
 Player location** while the percentage is moving. Two reports about 15 seconds
 apart show the change in bytes read, progress, and completed passes. Each report
 also shows whether a live position reached the app and whether it could be
-placed on the map. The report omits player coordinates, account IDs, and paths.
+placed on the map. Counts from the last completed pass show how many player
+headers, avatar handles, avatars and camera matrices passed their checks.
+The report omits player coordinates, account IDs, and paths.
 
 Once the active game log identifies Midrath, the overworld maps can show a
 verified position even while Overkot is waiting to identify the account.

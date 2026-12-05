@@ -161,6 +161,37 @@ test('on-demand report distinguishes startup, complete passes and verified poses
   assert.equal(reader.getDiagnostics().completedPasses, 0);
 });
 
+test('tracking reports retain only bounded candidate counters from the latest completed pass', () => {
+  const { reader, children, statuses } = setup();
+  reader.start(123);
+  const child = children[0];
+  const checks = { validPlayerHeaders: 56, dynamicAvatarHandles: 30, dynamicAvatars: 0, validCameraMatrices: 0 };
+  const completed = { ...identity, scanCompleted: true, candidateChecks: checks };
+  send(child, status('scan-incomplete', completed));
+  assert.equal(reader.getDiagnostics().candidateChecks, undefined);
+  send(child, status('not-found', { ...completed, candidateChecks: { ...checks, address: 'private' } }));
+  assert.deepEqual(reader.getDiagnostics().candidateChecks, checks);
+  assert.equal(statuses.at(-1).candidateChecks, undefined);
+  send(child, { type: 'phase', phase: 'enumerating-regions' });
+  send(child, status('searching', { ...identity, scanProgress: 20 }));
+  assert.deepEqual(reader.getDiagnostics().candidateChecks, checks);
+
+  for (const invalid of [null, [], {}, { ...checks, validPlayerHeaders: -1 },
+    { ...checks, dynamicAvatarHandles: 1.5 }, { ...checks, dynamicAvatars: '0' },
+    { ...checks, validCameraMatrices: 0x80000000 }]) {
+    send(child, status('not-found', { ...completed, candidateChecks: invalid }));
+    assert.equal(reader.getDiagnostics().candidateChecks, undefined);
+  }
+  send(child, status('not-found', completed));
+  send(child, status('searching', { ...identity, moduleHash: 'b'.repeat(64) }));
+  assert.equal(reader.getDiagnostics().candidateChecks, undefined);
+  send(child, status('not-found', completed));
+  reader.start(124);
+  send(child, status('not-found', completed));
+  assert.equal(reader.getDiagnostics().candidateChecks, undefined);
+  reader.stop();
+});
+
 test('pose parser bounds coordinates, heading, timestamp, and source', () => {
   assert.deepEqual(parseMessage(JSON.stringify(pose({ extra: 'discard' })), now), {
     type: 'pose', source: 'memory', sampledAt: now, position: { x: 12, y: -4, z: 56 }, heading: 270,

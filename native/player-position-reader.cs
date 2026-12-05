@@ -598,7 +598,9 @@ internal static partial class PlayerPositionReader
 
         bool HasPlayerHeader(long player)
         {
-            if (!DynamicReadable(player, 0x150) || !ObjectVtable(player) || !IsPlayerType(Pointer(player + 8))) return false;
+            // An allocator can place the native header and player fields in
+            // different readable regions. Validate each range we use.
+            if (!DynamicReadable(player, 16) || !ObjectVtable(player) || !IsPlayerType(Pointer(player + 8))) return false;
             ValidPlayerHeaders++;
             return true;
         }
@@ -612,7 +614,9 @@ internal static partial class PlayerPositionReader
         bool TryPoseFromHeader(long player, out Pose pose, bool includeWorldData)
         {
             pose = null;
-            long avatarHandle = Pointer(player + 0x148);
+            long avatarField = player + 0x148;
+            if (!DynamicReadable(avatarField, 8)) return false;
+            long avatarHandle = Pointer(avatarField);
             if (!Readable(avatarHandle, 8, false)) return false;
             DynamicAvatarHandles++;
             long avatar = Pointer(avatarHandle);
@@ -625,7 +629,9 @@ internal static partial class PlayerPositionReader
             float[] forward;
             double heading;
             if (!TryWorldPose(world, out position, out forward, out heading)) return false;
-            long cameraHandle = Pointer(player + 0xd0);
+            long cameraField = player + 0xd0;
+            if (!DynamicReadable(cameraField, 8)) return false;
+            long cameraHandle = Pointer(cameraField);
             if (!Readable(cameraHandle, 8, false)) return false;
             long camera = Pointer(cameraHandle);
             if (!DynamicReadable(camera, 0x70) || !ObjectVtable(camera)) return false;
@@ -1197,17 +1203,24 @@ internal static partial class PlayerPositionReader
         return result + "}";
     }
 
-    static void Status(string status, string ticks, int candidates, long scanned, bool completed, int? progress = null, DiscoveryPass pass = null)
+    static void Status(string status, string ticks, int candidates, long scanned, bool completed,
+        int? progress = null, DiscoveryPass pass = null, Reader reader = null)
     {
         string plan = "";
 #if !LINUX
         if (pass != null) plan = ",\"plannedScanBytes\":" + pass.PlannedScanBytes.ToString(Invariant) +
             ",\"skippedDeviceBytes\":" + pass.SkippedDeviceBytes.ToString(Invariant);
 #endif
+        string checks = completed && reader != null
+            ? ",\"candidateChecks\":{\"validPlayerHeaders\":" + reader.ValidPlayerHeaders.ToString(Invariant) +
+                ",\"dynamicAvatarHandles\":" + reader.DynamicAvatarHandles.ToString(Invariant) +
+                ",\"dynamicAvatars\":" + reader.DynamicAvatars.ToString(Invariant) +
+                ",\"validCameraMatrices\":" + reader.ValidCameraMatrices.ToString(Invariant) + "}"
+            : "";
         Console.WriteLine("{\"type\":\"status\",\"status\":\"" + status + "\",\"processStartUtcTicks\":\"" + ticks +
             "\",\"moduleHash\":" + (activeHash == null ? "null" : "\"" + activeHash + "\"") + ",\"candidateCount\":" + candidates.ToString(Invariant) +
             ",\"bytesScanned\":" + scanned.ToString(Invariant) + ",\"scanCompleted\":" + (completed ? "true" : "false") +
-            (progress.HasValue ? ",\"scanProgress\":" + progress.Value.ToString(Invariant) : "") + plan + "}");
+            (progress.HasValue ? ",\"scanProgress\":" + progress.Value.ToString(Invariant) : "") + plan + checks + "}");
         Console.Out.Flush();
     }
 
@@ -1353,7 +1366,7 @@ internal static partial class PlayerPositionReader
                             if (player == 0)
                             {
                                 Status(!pass.Complete ? "scan-incomplete" : pass.Count > 0 || pass.AmbiguousOverflow ? "ambiguous" : "not-found",
-                                    reader.StartTicks, pass.Count, pass.BytesRead, pass.Complete, pass.Complete ? null : pass.Progress);
+                                    reader.StartTicks, pass.Count, pass.BytesRead, pass.Complete, pass.Complete ? null : pass.Progress, pass, reader);
                                 if (probe) return 4;
                                 // A complete miss is common at the login screen. Give a
                                 // newly spawned avatar a prompt retry, then limit repeat scans.
@@ -1362,7 +1375,7 @@ internal static partial class PlayerPositionReader
                                 continue;
                             }
                             retryDelay = 1000;
-                            Status("tracking", reader.StartTicks, 1, pass.BytesRead, true);
+                            Status("tracking", reader.StartTicks, 1, pass.BytesRead, true, null, pass, reader);
                         }
                         if (!probe && rootRefresh.TryStart(rootClock.ElapsedMilliseconds))
                         {

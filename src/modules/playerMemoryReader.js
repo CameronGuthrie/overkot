@@ -21,6 +21,7 @@ const MAX_DUNGEON_ROOTS = 32;
 const MAX_DUNGEON_FRAMES = 64;
 const UNIX_EPOCH_TICKS = 621355968000000000n;
 const PASS_BYTE_COUNTS = ['bytesScanned', 'plannedScanBytes', 'skippedDeviceBytes'];
+const CANDIDATE_CHECK_COUNTS = ['validPlayerHeaders', 'dynamicAvatarHandles', 'dynamicAvatars', 'validCameraMatrices'];
 
 function validatedRoots(value, legacy) {
   const roots = Array.isArray(value) && value.length <= MAX_DUNGEON_ROOTS ? value.map(validateRoot).filter(Boolean) : null;
@@ -62,7 +63,14 @@ function parseMessage(line, now = Date.now()) {
       for (const key of PASS_BYTE_COUNTS) {
         if (Number.isSafeInteger(value[key]) && value[key] >= 0) result[key] = value[key];
       }
-      if (value.scanCompleted === true && ['tracking', 'not-found', 'ambiguous'].includes(value.status)) result.scanCompleted = true;
+      if (value.scanCompleted === true && ['tracking', 'not-found', 'ambiguous'].includes(value.status)) {
+        result.scanCompleted = true;
+        const checks = value.candidateChecks;
+        if (checks && typeof checks === 'object' && !Array.isArray(checks) && CANDIDATE_CHECK_COUNTS.every(key =>
+          Number.isInteger(checks[key]) && checks[key] >= 0 && checks[key] <= 0x7fffffff)) {
+          result.candidateChecks = Object.fromEntries(CANDIDATE_CHECK_COUNTS.map(key => [key, checks[key]]));
+        }
+      }
     }
     if ((value.status === 'searching' || value.status === 'scan-incomplete')
       && Number.isInteger(value.scanProgress) && value.scanProgress >= 0 && value.scanProgress < 100) {
@@ -132,7 +140,7 @@ class PlayerMemoryReader extends EventEmitter {
       this._status('unavailable'); return;
     }
     this.run = { startedAt: this.now(), endedAt: null, phase: 'starting-reader', pass: {},
-      completedPasses: 0, firstPoseMs: null };
+      completedPasses: 0, firstPoseMs: null, candidateChecks: null };
     this.child = child; this._status('searching');
     let carry = '';
     let exited = false;
@@ -172,12 +180,16 @@ class PlayerMemoryReader extends EventEmitter {
           for (const key of PASS_BYTE_COUNTS) {
             if (message[key] !== undefined) this.run.pass[key] = message[key];
           }
-          if (message.scanCompleted) this.run.completedPasses++;
           const identity = message.processStartUtcTicks && message.moduleHash
             ? createHash('sha256').update(`${pid}:${message.processStartUtcTicks}:${message.moduleHash}`).digest('hex') : null;
           if (identity !== this.identity) {
             this.lastSampleAt = null; this.lastDropSampleAt = null;
             this.processStartMs = identity ? Number(BigInt(message.processStartUtcTicks) - UNIX_EPOCH_TICKS) / 10000 : null;
+            this.run.candidateChecks = null;
+          }
+          if (message.scanCompleted) {
+            this.run.completedPasses++;
+            this.run.candidateChecks = identity ? message.candidateChecks ?? null : null;
           }
           this.identity = identity;
           this.session = message.status === 'tracking' ? identity : null;
@@ -249,7 +261,8 @@ class PlayerMemoryReader extends EventEmitter {
       readerElapsedSeconds: run ? Math.max(0, Math.floor(((run.endedAt ?? this.now()) - run.startedAt) / 1000)) : null,
       firstReaderPoseMs: run?.firstPoseMs ?? null, scanProgressPercent: state.scanProgress ?? null,
       latestPassBytesRead: run?.pass.bytesScanned ?? null, plannedScanBytes: run?.pass.plannedScanBytes ?? null,
-      skippedDeviceBytes: run?.pass.skippedDeviceBytes ?? null, completedPasses: run?.completedPasses ?? 0 };
+      skippedDeviceBytes: run?.pass.skippedDeviceBytes ?? null, completedPasses: run?.completedPasses ?? 0,
+      ...(run?.candidateChecks ? { candidateChecks: { ...run.candidateChecks } } : {}) };
   }
 }
 

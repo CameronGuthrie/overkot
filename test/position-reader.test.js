@@ -187,7 +187,7 @@ internal static class FrameChecks {
   assert.deepEqual(Object.keys(frames[0]).sort(), ['matrix', 'source']);
 });
 
-test('native frame walk resolves owned entity handles and rejects detached rooms', { skip: process.platform !== 'win32' }, () => {
+test('native pose accepts a readable split player header and frame walk rejects detached rooms', { skip: process.platform !== 'win32' }, () => {
   const compiler = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
   const directory = path.join(root, '.build', 'position-frame-walk-tests');
   fs.mkdirSync(directory, { recursive: true });
@@ -200,6 +200,13 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 internal static class FrameWalkChecks {
+ const uint ReserveAndCommit=0x3000, Release=0x8000, NoAccess=1, ReadOnly=2, ReadWrite=4;
+ [DllImport("kernel32.dll", SetLastError=true)]
+ static extern IntPtr VirtualAlloc(IntPtr address,UIntPtr size,uint type,uint protection);
+ [DllImport("kernel32.dll", SetLastError=true)]
+ static extern bool VirtualProtect(IntPtr address,UIntPtr size,uint protection,out uint previous);
+ [DllImport("kernel32.dll", SetLastError=true)]
+ static extern bool VirtualFree(IntPtr address,UIntPtr size,uint type);
  static readonly List<IntPtr> blocks=new List<IntPtr>();
  static long Allocate(int size) {IntPtr p=Marshal.AllocHGlobal(size);blocks.Add(p);Marshal.Copy(new byte[size],0,p,size);return p.ToInt64();}
  static void Pointer(long address,long value) {Marshal.WriteInt64(new IntPtr(address),value);}
@@ -208,6 +215,52 @@ internal static class FrameWalkChecks {
   return type.GetMethod(name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic).Invoke(reader,args);
  }
  static int Count(Type type,object reader) {return ((IList)type.GetField("frames",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reader)).Count;}
+ static IntPtr AllocatePages(IntPtr address,int size) {
+  IntPtr result=VirtualAlloc(address,new UIntPtr((uint)size),ReserveAndCommit,ReadWrite);
+  if(result==IntPtr.Zero)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  return result;
+ }
+ static void ProtectPage(long address,int size,uint protection) {
+  uint previous;
+  if(!VirtualProtect(new IntPtr(address),new UIntPtr((uint)size),protection,out previous))
+   throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+ }
+ static void CheckSplitPlayer(long player,Predicate<long> ready) {
+  const int FirstRegionBytes=0x120, ReservationGranularity=0x10000;
+  var header=new byte[0x150];
+  Marshal.Copy(new IntPtr(player),header,0,header.Length);
+  int pageSize=Environment.SystemPageSize;
+  IntPtr shared=AllocatePages(IntPtr.Zero,2*pageSize);
+  try {
+   long boundary=shared.ToInt64()+pageSize, splitPlayer=boundary-FirstRegionBytes;
+   Marshal.Copy(header,0,new IntPtr(splitPlayer),header.Length);
+   // The avatar pointer is in the read-only region, inside the allocation
+   // that also contains the writable player vtable and type fields.
+   ProtectPage(boundary,pageSize,ReadOnly);
+   if(!ready(splitPlayer))throw new Exception("A readable split player header did not validate");
+   ProtectPage(boundary,pageSize,NoAccess);
+   if(ready(splitPlayer))throw new Exception("A player header crossed a PAGE_NOACCESS boundary");
+  } finally {VirtualFree(shared,UIntPtr.Zero,Release);}
+
+  // Reserve a suitable address range first, then claim the same contiguous
+  // addresses using independent Windows allocations.
+  IntPtr placeholder=AllocatePages(IntPtr.Zero,2*ReservationGranularity);
+  if(!VirtualFree(placeholder,UIntPtr.Zero,Release))
+   throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  IntPtr left=IntPtr.Zero,right=IntPtr.Zero;
+  try {
+   left=AllocatePages(placeholder,ReservationGranularity);
+   IntPtr boundary=IntPtr.Add(placeholder,ReservationGranularity);
+   right=AllocatePages(boundary,ReservationGranularity);
+   long splitPlayer=boundary.ToInt64()-FirstRegionBytes;
+   Marshal.Copy(header,0,new IntPtr(splitPlayer),FirstRegionBytes);
+   Marshal.Copy(header,FirstRegionBytes,right,header.Length-FirstRegionBytes);
+   if(!ready(splitPlayer))throw new Exception("A player header spanning distinct readable allocations did not validate");
+  } finally {
+   if(right!=IntPtr.Zero)VirtualFree(right,UIntPtr.Zero,Release);
+   if(left!=IntPtr.Zero)VirtualFree(left,UIntPtr.Zero,Release);
+  }
+ }
  static int Main() {
   object reader=null;
   try {
@@ -263,6 +316,7 @@ internal static class FrameWalkChecks {
     if(!(bool)Call(type,reader,"TryPose",first)||Count(type,reader)!=0)return 8;
     Type poseType=first[1].GetType();
     if(((float[])poseType.GetField("Position").GetValue(first[1]))[0]!=10)return 9;
+    CheckSplitPlayer(player,ready);
     object[] next={player,null,true};
     if(!(bool)Call(type,reader,"TryPose",next)||Count(type,reader)!=1)return 1;
     // Reacquisition may occur while the previous avatar's frames are still cached.
