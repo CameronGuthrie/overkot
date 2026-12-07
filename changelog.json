@@ -1,6 +1,15 @@
 {
   "versions": [
     {
+      "version": "v0.0.29",
+      "changes": [
+        "Added Keep overlay interactive under Settings → Overlay → Interaction. When enabled, the overlay stays interactive until you press the interaction shortcut again (Shift+F1 by default). An on-screen reminder shows your configured shortcut.",
+        "The dock now stays visible while you move the pointer toward it during overlay interaction.",
+        "Fixed a Windows issue that could make the Updates window disappear or its buttons stop responding when Soulframe starts or closes.",
+        "Fixed the minimap staying on overworld tiles when you join another player’s dungeon."
+      ]
+    },
+    {
       "version": "v0.0.28",
       "changes": [
         "Fixed a Windows player tracking issue that could leave the minimap and expanded map unable to find you after joining Soulframe.",
