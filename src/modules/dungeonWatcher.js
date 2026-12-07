@@ -26,6 +26,9 @@ const UNDERCITY_GENERATORS = new Set(['UnderCityAllTiles', 'UnderCityAlleys', 'U
 const LAYOUT = /(\/SF\/Levels\/Procs\/[^\s]+?)\/([A-Za-z0-9+\-]+)\.lp\b/;
 const GENERATED_LAYOUT = /(?:^|\b(?:Sys|Game)\s+\[Info\]:\s*)(\/SF\/Levels\/Procs\/[^\s]+?)\/([A-Za-z0-9+\-]+)\.lp\s*$/;
 const TRANSITION = /STATS (ENTER|EXIT)_LEVEL\s+(\/SF\/Levels\/\S+)/;
+const STREAM_TRIGGER = /StreamTrigger: (Streaming started|Streaming complete|Destreaming started|Destreaming complete) on level (\/SF\/Levels\/\S+) layer (\d+)\.?\s*$/;
+const CLIENT_STREAM = /ClientImpl::StreamRegion:\s+(\/SF\/Levels\/Procs\/[^\s,]+\.lp),\s+layer=(\d+)\b/;
+const CLIENT_STREAM_START = /\bStartStreamedRegion\((\d+)\)\s*$/;
 const LOGOUT = /MainMenu\.lua: Main menu - LogOut\(\)|QUIT :Logged out of game/;
 const LOGIN_EVENT = /^(?:\s*\d+(?:\.\d+)?\s+)?(?:\w+\s+\[Info\]:\s*)?(?:Logging in as\b|(Logged in)(?=\s|$)(?:\s+[^\r\n]{1,128}?\s+\(([a-f0-9]{24})\))?)/i;
 const levelPathOf = path => {
@@ -102,7 +105,7 @@ class DungeonWatcher {
     this._lastLogActivityMs = 0;
     this._pos = 0; this._tail = ''; this._head = Buffer.alloc(0); this._fileIdentity = null;
     this._decoder = new StringDecoder('utf8'); this._replayTarget = null; this._batching = false; this._dirty = false;
-    this._fingerprints = new Map(); this._entryIntent = null; this._location = null;
+    this._fingerprints = new Map(); this._clientStreams = new Map(); this._entryIntent = null; this._location = null;
     this._entryOrdinal = 0; this._logIncarnation = 'parser-fixture';
   }
   _nextInstanceId() {
@@ -144,12 +147,66 @@ class DungeonWatcher {
     this._fingerprints.set(levelPath, layoutCode);
     if (this._fingerprints.size > 128) this._fingerprints.delete(this._fingerprints.keys().next().value);
   }
+  _selectLevel(levelPath, info) {
+    if (!info) {
+      this._clientStreams.clear();
+      this._leave(levelPath);
+      return;
+    }
+    const path = levelPathOf(levelPath);
+    const resource = LAYOUT.exec(levelPath)?.[0];
+    for (const [layer, pending] of this._clientStreams) {
+      // An explicit entry supersedes an in-flight stream for a different destination.
+      const matches = resource && pending.resource ? pending.resource === resource
+        : pending.path === path || levelPathOf(pending.resource) === path;
+      if (!matches) this._clientStreams.delete(layer);
+    }
+    this._enter(info, levelPath);
+  }
   _leave(levelPath = null) {
     if (this._state.levelPath && this._fingerprints.get(this._state.levelPath) === this._state.layoutCode) this._fingerprints.delete(this._state.levelPath);
     this._entryIntent = null; this._location = null;
     const context = levelPath ? { levelPath: levelPathOf(levelPath), instanceId: !this._state.active && this._state.levelPath === levelPathOf(levelPath)
       ? this._state.instanceId : this._nextInstanceId() } : {};
     this._setState({ status: 'outside', active: false, ...context });
+  }
+  _processClientStream(line) {
+    // A client can load a dungeon without a Lua entry event. Require a local
+    // stream trigger and the start and completion of its server-supplied region.
+    const trigger = STREAM_TRIGGER.exec(line);
+    if (trigger) {
+      const [, action, path, layer] = trigger;
+      const pending = this._clientStreams.get(layer);
+      if (action === 'Streaming started') {
+        this._clientStreams.delete(layer);
+        const info = this._classify(path);
+        if (info) {
+          this._clientStreams.set(layer, { path: levelPathOf(path), key: info.key });
+          if (this._clientStreams.size > 128) this._clientStreams.delete(this._clientStreams.keys().next().value);
+        }
+      } else if (action === 'Streaming complete') {
+        if (pending?.started && pending.resource === path) {
+          this._clientStreams.delete(layer);
+          this._enter(this._classify(path), path);
+        }
+      } else if (pending && (pending.resource === path || (!LAYOUT.test(path) && pending.path === levelPathOf(path)))) {
+        this._clientStreams.delete(layer);
+      }
+      return;
+    }
+    const request = CLIENT_STREAM.exec(line);
+    if (request) {
+      const [, resource, layer] = request;
+      const pending = this._clientStreams.get(layer);
+      if (pending && pending.resource !== resource && this._classify(resource)?.key === pending.key) {
+        pending.resource = resource;
+        pending.started = false;
+      }
+      return;
+    }
+    const start = CLIENT_STREAM_START.exec(line);
+    const pending = start && this._clientStreams.get(start[1]);
+    if (pending?.resource) pending.started = true;
   }
   _processLine(line) {
     if (!line) return;
@@ -165,15 +222,18 @@ class DungeonWatcher {
       this._awaitingLogin = !completedLogin;
       this._nameOnlyLogin = completedLogin && !accountId && /^[^()\r\n]{1,128}$/.test(line.slice(login[0].length).trim());
       if (!completedLogin || switchedAccount) {
-        this._fingerprints.clear(); this._leave();
+        this._fingerprints.clear(); this._clientStreams.clear(); this._leave();
       }
       return;
     }
-    if (line.includes('Game session has ended')) { this._fingerprints.clear(); this._leave(); return; }
+    if (line.includes('Game session has ended')) { this._fingerprints.clear(); this._clientStreams.clear(); this._leave(); return; }
+    this._processClientStream(line);
     // Destruction and prefetch messages repeat .lp paths. They are not new
     // generation events and must never bring a completed dungeon back.
     const destroyed = LAYOUT.exec(line);
     if (destroyed && /fully destroyed|Destreaming complete on level/.test(line)) {
+      const layer = /\[layer=(\d+)\]/.exec(line)?.[1];
+      if (this._clientStreams.get(layer)?.resource === destroyed[0]) this._clientStreams.delete(layer);
       if (this._fingerprints.get(destroyed[1]) === destroyed[2]) this._fingerprints.delete(destroyed[1]);
       if (this._state.active && this._state.levelPath === destroyed[1] && this._state.layoutCode === destroyed[2]) this._leave();
       return;
@@ -191,11 +251,20 @@ class DungeonWatcher {
     const transition = TRANSITION.exec(line);
     if (transition) {
       const path = levelPathOf(transition[2]), info = this._classify(path);
-      const layoutCode = LAYOUT.exec(transition[2])?.[2];
       if (transition[1] === 'ENTER') {
-        if (info) this._enter(info, transition[2]);
-        else this._leave(transition[2]);
-      } else if (this._state.active && info) {
+        this._selectLevel(transition[2], info);
+        return;
+      }
+      const layoutCode = LAYOUT.exec(transition[2])?.[2];
+      if (info) {
+        const exitingCode = layoutCode || (this._state.levelPath === path && this._state.layoutCode);
+        for (const [layer, pending] of this._clientStreams) {
+          const matches = exitingCode && pending.resource ? pending.resource === `${path}/${exitingCode}.lp`
+            : pending.path === path || levelPathOf(pending.resource) === path;
+          if (matches) this._clientStreams.delete(layer);
+        }
+      }
+      if (this._state.active && info) {
         const sameLevel = this._state.levelPath ? this._state.levelPath === path : this._state.key === info.key;
         if (sameLevel && (!layoutCode || !this._state.layoutCode || this._state.layoutCode === layoutCode)) this._leave();
       } else if (!this._state.active && (this._state.levelPath === path || (!this._state.levelPath && info))) {
@@ -214,9 +283,7 @@ class DungeonWatcher {
     }
     const connected = /Game successfully connected to:\s*(\/SF\/Levels\/[^\]\s]+)/.exec(line);
     if (connected) {
-      const info = this._classify(connected[1]);
-      if (info) this._enter(info, connected[1]);
-      else this._leave(connected[1]);
+      this._selectLevel(connected[1], this._classify(connected[1]));
       return;
     }
     // Location changes signal a fresh trip before its fingerprint is printed.

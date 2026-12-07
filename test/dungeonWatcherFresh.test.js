@@ -65,6 +65,90 @@ test('fresh log appends resolve every successive captured visit and re-entry', t
   }
 });
 
+// Non-host clients can finish a server-streamed region without STATS ENTER_LEVEL.
+const clientLevel = '/SF/Levels/Procs/Tales/UnderCityTalesCliffCave';
+const clientCode = 'KVBWICMyI6if0gEOAcA';
+const clientResource = `${clientLevel}/${clientCode}.lp`;
+const clientStream = [
+  '373.101 Sys [Info]: StreamTrigger: Streaming started on level /SF/Levels/Procs/UnderCityBaseShort layer 256.',
+  `373.403 Sys [Info]: ClientImpl::StreamRegion: ${clientResource}, layer=256, autonomous=0, prefetch=1, priority=low, 19 root types to stream`,
+  '374.002 Net [Info]: StartStreamedRegion(256)',
+  `374.501 Sys [Info]: StreamTrigger: Streaming complete on level ${clientResource} layer 256.`,
+];
+
+test('a completed client stream switches from Midrath to the exact generated dungeon and replays on startup', t => {
+  const { watcher, log, append } = logWatcher(t);
+  const world = '/SF/Levels/Procs/MidrathProc';
+  append(`STATS ENTER_LEVEL ${world}`);
+  const outside = watcher.getState();
+  for (const line of clientStream.slice(0, -1)) {
+    append(line);
+    assert.deepEqual(watcher.getState(), outside);
+  }
+  append(`STATS EXIT_LEVEL ${world}`);
+  append(clientStream.at(-1));
+  const { instanceId, ...state } = watcher.getState();
+  assert.match(instanceId, /^[a-f0-9]{32}$/);
+  assert.deepEqual(state, { status: 'ready', active: true, set: 'UnderCityMidrath', key: 'underCityMidrath',
+    name: 'Undercity', levelPath: clientLevel, layoutCode: clientCode });
+
+  append(`STATS ENTER_LEVEL ${clientLevel}`);
+  append(clientStream.at(-1));
+  assert.equal(watcher.getState().instanceId, instanceId);
+  const replay = new DungeonWatcher({ candidates: () => [log] });
+  t.after(() => replay.stop());
+  replay._poll();
+  assert.deepEqual(replay.getState(), watcher.getState());
+
+  append(`StreamTrigger: Destreaming complete on level ${clientResource} layer 256.`);
+  assert.equal(watcher.getState().active, false);
+  append(clientStream.at(-1));
+  assert.equal(watcher.getState().active, false);
+  clientStream.forEach(append);
+  assert.equal(watcher.getState().layoutCode, clientCode);
+  assert.notEqual(watcher.getState().instanceId, instanceId);
+});
+
+test('a client prefetch, unrelated stream, or cancelled stream cannot select a dungeon', () => {
+  const [trigger, prefetch, start, complete] = clientStream;
+  for (const sequence of [
+    [prefetch, start, complete],
+    [trigger, prefetch, complete],
+    [trigger, start, complete],
+    [trigger, prefetch, start.replace('256', '257'), complete],
+    [trigger, prefetch, start, complete.replace(clientCode, 'OtherFingerprint')],
+    [trigger, prefetch, start, `StreamTrigger: Destreaming started on level ${clientResource} layer 256.`, complete],
+    [trigger, prefetch, start, `${clientResource} fully destroyed [layer=256]`, complete],
+    [trigger, prefetch, start, `STATS EXIT_LEVEL ${clientLevel}`, complete],
+    [trigger, prefetch, start, 'QUIT :Logged out of game', complete],
+    [trigger, prefetch, start, 'STATS ENTER_LEVEL /SF/Levels/PlayerTower', complete],
+  ]) {
+    const watcher = new DungeonWatcher();
+    sequence.forEach(line => watcher._processLine(line));
+    assert.equal(watcher.getState().active, false, sequence.join('\n'));
+  }
+});
+
+test('late client completion cannot replace a newer explicit dungeon entry', () => {
+  const watcher = new DungeonWatcher();
+  clientStream.slice(0, -1).forEach(line => watcher._processLine(line));
+  watcher._processLine(`STATS ENTER_LEVEL ${clientLevel}/OtherFingerprint.lp`);
+  const entry = watcher.getState();
+  watcher._processLine(clientStream.at(-1));
+  assert.deepEqual(watcher.getState(), entry);
+  assert.equal(entry.layoutCode, 'OtherFingerprint');
+});
+
+test('destruction of an older layer does not cancel an incoming client stream for the same layout', () => {
+  const watcher = new DungeonWatcher();
+  watcher._processLine(`STATS ENTER_LEVEL ${clientResource}`);
+  const oldEntry = watcher.getState();
+  const [trigger, request, start, complete] = clientStream.map(line => line.replace('256', '257'));
+  [trigger, request, `${clientResource} fully destroyed [layer=256]`, start, complete].forEach(line => watcher._processLine(line));
+  assert.equal(watcher.getState().layoutCode, clientCode);
+  assert.notEqual(watcher.getState().instanceId, oldEntry.instanceId);
+});
+
 test('login identity follows the current log and stays private while a historical area is replayed', t => {
   const { watcher, log } = logWatcher(t);
   const first = 'a'.repeat(24), second = 'b'.repeat(24);
