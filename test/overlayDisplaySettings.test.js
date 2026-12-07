@@ -63,6 +63,19 @@ test('the Windows close-focus control saves the destination before Settings clos
   assert.equal(f.run('closed'), true);
 });
 
+test('the persistent interaction checkbox saves both choices through the Settings queue', async () => {
+  const f = fixture();
+  const checkbox = f.node('#chk-overlay-interaction-persistent');
+  checkbox.checked = true;
+  checkbox.change();
+  await turn();
+  checkbox.checked = false;
+  checkbox.change();
+  await turn();
+  assert.deepEqual(f.saves, [{ overlayInteractionPersistent: true }, { overlayInteractionPersistent: false }]);
+  assert.equal(f.run('confirmedConfig.overlayInteractionPersistent'), false);
+});
+
 test('a failed monitor save restores the confirmed selection', async () => {
   const f = fixture({ save: async () => false }); f.receive(payload());
   f.node('#dock-display-select').value = '22'; f.node('#dock-display-select').change(); await turn();

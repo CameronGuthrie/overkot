@@ -1,0 +1,92 @@
+{
+  "de": {
+    "settingsWidgetClickThroughHint": "Spielen Sie durch angedockte und schwebende Widgets hindurch weiter. Mit dem Interaktionskürzel können Sie Widgets oder die Bildschirmleiste anklicken.",
+    "settingsOverlayInteractionPersistent": "Overlay bedienbar halten",
+    "settingsOverlayInteractionPersistentHint": "Das Overlay bleibt bedienbar, bis Sie das Interaktionskürzel erneut drücken.",
+    "overlayInteractionReminder": "Das Overlay ist bedienbar. Drücken Sie {shortcut}, um den Fokus freizugeben."
+  },
+  "en": {
+    "settingsWidgetClickThroughHint": "Keep playing through attached and floating widgets. Use the interact hotkey to click widgets or the screen edge bar.",
+    "settingsOverlayInteractionPersistent": "Keep overlay interactive",
+    "settingsOverlayInteractionPersistentHint": "The overlay stays interactive until you press the interact hotkey again.",
+    "overlayInteractionReminder": "Overlay is interactive. Press {shortcut} to release focus."
+  },
+  "es": {
+    "settingsWidgetClickThroughHint": "Los clics atraviesan los widgets anclados y flotantes y llegan al juego. Usa el atajo de interacción para pulsar un widget o la barra.",
+    "settingsOverlayInteractionPersistent": "Mantener activa la interacción con la superposición",
+    "settingsOverlayInteractionPersistentHint": "La superposición seguirá siendo interactiva hasta que vuelvas a pulsar el atajo de interacción.",
+    "overlayInteractionReminder": "La superposición está activa. Pulsa {shortcut} para liberar el foco."
+  },
+  "fr": {
+    "settingsWidgetClickThroughHint": "Les clics traversent les widgets ancrés et flottants pour atteindre le jeu. Utilisez le raccourci d’interaction pour cliquer sur un widget ou sur la barre.",
+    "settingsOverlayInteractionPersistent": "Maintenir l’interaction avec la superposition",
+    "settingsOverlayInteractionPersistentHint": "La superposition reste interactive jusqu’à ce que vous appuyiez à nouveau sur le raccourci d’interaction.",
+    "overlayInteractionReminder": "La superposition est interactive. Appuyez sur {shortcut} pour lui retirer le focus."
+  },
+  "it": {
+    "settingsWidgetClickThroughHint": "I clic attraversano i widget agganciati e mobili e raggiungono il gioco. Usa la scorciatoia di interazione per fare clic su un widget o sulla barra.",
+    "settingsOverlayInteractionPersistent": "Mantieni l’overlay interattivo",
+    "settingsOverlayInteractionPersistentHint": "L’overlay resta interattivo finché non premi di nuovo la scorciatoia di interazione.",
+    "overlayInteractionReminder": "L’overlay è interattivo. Premi {shortcut} per rilasciare il focus."
+  },
+  "ja": {
+    "settingsWidgetClickThroughHint": "ドック内やフローティング状態のウィジェット越しにゲームを操作できます。ウィジェットや画面端のバーをクリックするには操作用ショートカットキーを押してください。",
+    "settingsOverlayInteractionPersistent": "オーバーレイの操作モードを維持する",
+    "settingsOverlayInteractionPersistentHint": "操作用ショートカットキーをもう一度押すまで、オーバーレイを操作できます。",
+    "overlayInteractionReminder": "オーバーレイを操作できます。{shortcut} を押すとフォーカスを解除します。"
+  },
+  "ko": {
+    "settingsWidgetClickThroughHint": "도킹된 위젯과 떠 있는 위젯 위에서도 게임을 조작할 수 있습니다. 위젯이나 화면 가장자리 표시줄을 클릭하려면 상호작용 단축키를 누르세요.",
+    "settingsOverlayInteractionPersistent": "오버레이 상호작용 유지",
+    "settingsOverlayInteractionPersistentHint": "상호작용 단축키를 다시 누를 때까지 오버레이를 조작할 수 있습니다.",
+    "overlayInteractionReminder": "오버레이를 조작할 수 있습니다. 포커스를 해제하려면 {shortcut} 키를 누르세요."
+  },
+  "pl": {
+    "settingsWidgetClickThroughHint": "Kliknięcia przechodzą przez przypięte i pływające widżety do gry. Użyj skrótu do obsługi nakładki, aby kliknąć widżet lub pasek na krawędzi ekranu.",
+    "settingsOverlayInteractionPersistent": "Utrzymuj aktywną obsługę nakładki",
+    "settingsOverlayInteractionPersistentHint": "Nakładka pozostaje interaktywna do ponownego naciśnięcia skrótu do jej obsługi.",
+    "overlayInteractionReminder": "Nakładka jest interaktywna. Naciśnij {shortcut}, aby oddać sterowanie."
+  },
+  "pt": {
+    "settingsWidgetClickThroughHint": "Os cliques atravessam os widgets fixos e flutuantes e chegam ao jogo. Use o atalho de interação para clicar em um widget ou na barra.",
+    "settingsOverlayInteractionPersistent": "Manter a sobreposição interativa",
+    "settingsOverlayInteractionPersistentHint": "A sobreposição permanece interativa até você pressionar o atalho de interação novamente.",
+    "overlayInteractionReminder": "A sobreposição está interativa. Pressione {shortcut} para liberar o foco."
+  },
+  "ru": {
+    "settingsWidgetClickThroughHint": "Щелчки проходят сквозь закреплённые и плавающие виджеты в игру. Чтобы нажать на виджет или панель у края экрана, используйте сочетание клавиш для взаимодействия.",
+    "settingsOverlayInteractionPersistent": "Оставлять оверлей интерактивным",
+    "settingsOverlayInteractionPersistentHint": "Оверлей остаётся интерактивным, пока вы снова не нажмёте сочетание клавиш для взаимодействия.",
+    "overlayInteractionReminder": "Оверлей интерактивен. Нажмите {shortcut}, чтобы снять фокус."
+  },
+  "tc": {
+    "settingsWidgetClickThroughHint": "滑鼠點擊會穿過已停靠或浮動的小工具，直接傳到遊戲。要點選小工具或螢幕邊緣工具列，請按操作快捷鍵。",
+    "settingsOverlayInteractionPersistent": "保持覆蓋介面可操作",
+    "settingsOverlayInteractionPersistentHint": "覆蓋介面會保持可操作，直到再次按下操作快捷鍵。",
+    "overlayInteractionReminder": "覆蓋介面可操作。按下 {shortcut} 以解除焦點。"
+  },
+  "th": {
+    "settingsWidgetClickThroughHint": "คลิกผ่านวิดเจ็ตที่ยึดกับแถบหรือวิดเจ็ตลอยเพื่อเล่นเกมต่อได้ ใช้ปุ่มลัดสำหรับโต้ตอบเพื่อคลิกวิดเจ็ตหรือแถบขอบหน้าจอ",
+    "settingsOverlayInteractionPersistent": "เปิดให้โต้ตอบกับโอเวอร์เลย์ค้างไว้",
+    "settingsOverlayInteractionPersistentHint": "คุณสามารถโต้ตอบกับโอเวอร์เลย์ได้จนกว่าจะกดปุ่มลัดสำหรับโต้ตอบอีกครั้ง",
+    "overlayInteractionReminder": "โต้ตอบกับโอเวอร์เลย์ได้แล้ว กด {shortcut} เพื่อปล่อยโฟกัส"
+  },
+  "tr": {
+    "settingsWidgetClickThroughHint": "Sabitlenmiş ve yüzen araçların üzerinden oyuna tıklamaya devam edin. Araçlara veya ekran kenar çubuğuna tıklamak için etkileşim kısayolunu kullanın.",
+    "settingsOverlayInteractionPersistent": "Kaplamayı etkileşimli tut",
+    "settingsOverlayInteractionPersistentHint": "Etkileşim kısayoluna tekrar basana kadar kaplama etkileşimli kalır.",
+    "overlayInteractionReminder": "Kaplama etkileşimli. Odağı bırakmak için {shortcut} kısayoluna basın."
+  },
+  "uk": {
+    "settingsWidgetClickThroughHint": "Клацання проходять крізь закріплені та плаваючі віджети до гри. Щоб клацнути віджет або панель на краю екрана, скористайтеся сполученням клавіш для взаємодії.",
+    "settingsOverlayInteractionPersistent": "Залишати накладку інтерактивною",
+    "settingsOverlayInteractionPersistentHint": "Накладка залишається інтерактивною, доки ви знову не натиснете сполучення клавіш для взаємодії.",
+    "overlayInteractionReminder": "Накладка інтерактивна. Натисніть {shortcut}, щоб зняти фокус."
+  },
+  "zh": {
+    "settingsWidgetClickThroughHint": "鼠标点击会穿过已停靠或浮动的小组件，直接传给游戏。要点击小组件或屏幕边缘栏，请按交互快捷键。",
+    "settingsOverlayInteractionPersistent": "保持叠加层可交互",
+    "settingsOverlayInteractionPersistentHint": "叠加层会保持可交互，直到再次按下交互快捷键。",
+    "overlayInteractionReminder": "叠加层可交互。按 {shortcut} 释放焦点。"
+  }
+}

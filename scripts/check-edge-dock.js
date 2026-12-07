@@ -538,21 +538,19 @@ app.whenReady().then(async () => {
     return !state.overlayInteractive && state.dockState.autoHidden && !main.isVisible();
   }, 'leaving active widget input collapses the sidebar');
 
-  // A pointer-driven rail can auto-hide while the overlay is interactive.
-  // Keep focus in an available panel as the launcher relinquishes it.
+  // A focused launcher remains visible while the mouse crosses the display.
   shortcutCallbacks.get('Shift+F1')();
   await until(() => main.isFocused() && main.isVisible(), 'interaction reveals rail before edge check');
-  main.once('hide', () => wiki.focus());
   await evaluate(main, 'window.api.setDockKeyboardActive(false)');
-  await until(async () => wiki.isFocused() && (await getState(main)).dockState.autoHidden, 'idle rail yields focus to the open widget');
+  await pause(1050);
+  assert.equal((await getState(main)).dockState.autoHidden, false, 'Active rail stays visible while the pointer is elsewhere');
   const reveal = railBounds(display.bounds, 'bottom', true); cursor = { x: reveal.x + 100, y: reveal.y + 1 };
-  await until(async () => !(await getState(main)).dockState.autoHidden, 'focused interaction permits edge reveal');
   assert.deepEqual(main.getBounds(), railBounds(display.bounds, 'bottom'));
   assert.equal(main.isVisible(), true);
   outside.focus();
   await until(() => outside.isFocused(), 'game focus returns with pointer still on sidebar');
   await until(async () => (await getState(main)).dockState.autoHidden, 'game cursor over visible sidebar cannot keep it open');
-  checks.push('widget text input keeps the sidebar visible, outside focus collapses it, and active edge interaction reveals it');
+  checks.push('focused launcher and widget input keep the sidebar visible while outside focus collapses it');
   await save(main, { dockAutoHide: false });
   await evaluate(main, 'window.api.windowMinimize()');
   await until(() => BrowserWindow.getAllWindows().every(win => !win.isVisible()), 'minimize hides complete overlay');

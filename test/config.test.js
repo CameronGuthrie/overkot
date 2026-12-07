@@ -56,6 +56,14 @@ test('window close focus defaults to the game and retains valid saved choices on
   for (const invalid of ['previous', null, false, {}]) assert.equal(migration({ windowCloseFocus: invalid }).windowCloseFocus, 'game');
 });
 
+test('persistent overlay interaction is opt-in and survives reloading the saved preference', () => {
+  assert.equal(configClass().defaults().overlayInteractionPersistent, false);
+  assert.equal(migration({ overlayInteractionPersistent: true }).overlayInteractionPersistent, true);
+  for (const value of [undefined, null, false, 'true', 1]) {
+    assert.equal(migration({ overlayInteractionPersistent: value }).overlayInteractionPersistent, false);
+  }
+});
+
 test('progressive dungeon reveal defaults on and preserves only an explicit opt-out across reloads', () => {
   const ConfigStore = configClass();
   for (const platform of ['win32', 'linux', 'darwin']) assert.equal(ConfigStore.defaults(platform).dungeonMapProgressiveReveal, true);

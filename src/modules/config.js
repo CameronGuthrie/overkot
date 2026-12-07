@@ -62,6 +62,7 @@ class ConfigStore {
       showAlertsWhenHidden: false,
       launchToTray: false,
       clickThrough: platform === 'win32',
+      overlayInteractionPersistent: false,
       hideWhenGameClosed: platform === 'win32',
       automaticUpdates: false,
       dockDisplayId: null,
@@ -108,6 +109,7 @@ class ConfigStore {
     data.automaticUpdates = false;
     data.dockDisplayId = normalizeDisplayId(data.dockDisplayId);
     if (!isWindowCloseFocus(data.windowCloseFocus)) data.windowCloseFocus = 'game';
+    data.overlayInteractionPersistent = data.overlayInteractionPersistent === true;
     data.tutorialsEnabled = data.tutorialsEnabled !== false;
     data.dungeonMapProgressiveReveal = data.dungeonMapProgressiveReveal !== false;
     data.tutorialCompleted = normalizeTutorialCompleted(data.tutorialCompleted);

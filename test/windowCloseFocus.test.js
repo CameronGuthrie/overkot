@@ -44,6 +44,16 @@ test('closing a foreground popout routes focus after it has closed', async () =>
   }
 });
 
+test('closing a foreground popout can restore game focus without ending persistent interaction', () => {
+  const f = fixture();
+  f.ctx.config.get = key => key === 'overlayInteractionPersistent' ? true : 'game';
+  f.ctx.registeredShortcut = 'Shift+F1';
+  f.win.close();
+  f.flush();
+  assert.deepEqual(f.calls, ['game']);
+  assert.equal(f.ctx.overlayInteractive, true);
+});
+
 test('background, cancelled, layout and shutdown closes leave focus alone', () => {
   for (const reason of ['unfocused', 'invisible', 'cancelled', 'automatic', 'hidden', 'quit', 'destroy']) {
     const f = fixture();

@@ -60,6 +60,7 @@ const checkboxSettings = {
   'chk-alert-sound': ['enableAlertSound', true],
   'chk-alerts-when-hidden': ['showAlertsWhenHidden', false],
   'chk-click-through': ['clickThrough', true],
+  'chk-overlay-interaction-persistent': ['overlayInteractionPersistent', false],
   'chk-launch-to-tray': ['launchToTray', false],
   'chk-daily-login': ['dailyAutoLogin', true],
   'chk-daily-reset': ['dailyAutoReset', true],

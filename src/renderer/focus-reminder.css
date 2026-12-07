@@ -27,6 +27,12 @@ small[hidden] { display: none; }
 #focus-reminder[data-edge="left"] .reminder-bubble::after { left: -7px; bottom: auto; top: calc(var(--arrow-offset) - 11px); transform: rotate(135deg); }
 #focus-reminder[data-edge="right"] { padding: 5px 12px 5px 5px; }
 #focus-reminder[data-edge="right"] .reminder-bubble::after { left: auto; right: -7px; bottom: auto; top: calc(var(--arrow-offset) - 11px); transform: rotate(-45deg); }
+#focus-reminder[data-mode="interaction"] { padding: 4px; font-size: 14px; text-align: center; }
+#focus-reminder[data-mode="interaction"] .reminder-bubble { padding: 8px 12px; border-radius: 10px; }
+#focus-reminder[data-mode="interaction"] img,
+#focus-reminder[data-mode="interaction"] strong { display: none; }
+#focus-reminder[data-mode="interaction"] p { margin: 0; }
+#focus-reminder[data-mode="interaction"] kbd { font-size: 1em; }
 
 @media (max-width: 440px) {
   body { font-size: 14px; }

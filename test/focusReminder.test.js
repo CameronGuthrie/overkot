@@ -138,3 +138,43 @@ test('a tray launch waits to show the reminder and Linux marks it as a passive d
   assert.equal(win.destroyed, true);
   assert.ok(f.stopped.includes(f.scheduled[0]));
 });
+
+test('persistent interaction shows a compact passive reminder with the current hotkey and no expiry', () => {
+  const display = { x: -1280, y: -160, width: 1280, height: 880 };
+  const dock = railBounds(display, 'top');
+  const f = fixture('win32', { persistent: true, getDisplay: () => display,
+    getDockBounds: () => dock, getEdge: () => 'top',
+    poll: () => assert.fail('The persistent reminder updates with interaction changes') });
+  f.setShow(false);
+  f.reminder.start();
+  assert.equal(f.windows.length, 0);
+
+  f.setShow(true);
+  f.reminder.refresh();
+  const win = f.windows[0];
+  assert.equal(win.options.focusable, false);
+  assert.equal(win.ignored, true);
+  assert.equal(win.visible, false);
+  win.emit('ready-to-show');
+  assert.equal(win.visible, true);
+  assert.ok(win.bounds.y > dock.y + dock.height);
+  assert.equal(win.bounds.x + win.bounds.width / 2, display.x + display.width / 2);
+  assert.ok(win.bounds.height < 100);
+  const state = win.messages.at(-1)[1];
+  assert.equal(state.persistent, true);
+  assert.equal(state.hotkey, 'Control+F8');
+  assert.match(state.labels.overlayInteractionReminder, /\{shortcut\}/);
+  assert.deepEqual(f.scheduled, []);
+
+  f.setShow(false);
+  f.reminder.refresh();
+  assert.equal(win.visible, false);
+  f.setShow(true);
+  f.setHotkey('Alt+F7');
+  f.reminder.refresh();
+  assert.equal(win.visible, true);
+  assert.equal(win.messages.at(-1)[1].hotkey, 'Alt+F7');
+  assert.equal(f.windows.length, 1);
+  f.reminder.dispose();
+  assert.equal(win.destroyed, true);
+});

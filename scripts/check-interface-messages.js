@@ -2,10 +2,10 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const english = require('../langs/en.json');
+const { getTranslations } = require('../src/modules/localization');
+const english = getTranslations('en');
 
-// The submodule checks every language against English. Also catch a new UI
-// binding whose key is missing even from the English fallback.
+// Catch a new UI binding whose key is missing even from the English fallback.
 const bindings = [
   /\bdata-(?:i18n(?:-(?:title|aria(?:-label)?|label|placeholder))?|label|aria-label|placeholder)="([a-zA-Z0-9_.-]+)"/g,
   /\b(?:tr|translate|dockText|translation)\(\s*['"]([a-zA-Z][a-zA-Z0-9_.-]*)['"]\s*[,)]/g,

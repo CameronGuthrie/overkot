@@ -5,13 +5,10 @@ It keeps the full display height or width when the Windows taskbar changes the
 work area, and repairs native window-size changes without restarting. Attached
 panels still fit within the usable work area beside the taskbar.
 Settings → Overlay chooses Top, Bottom, Left or Right and enables auto-hide.
-With auto-hide enabled, the native bar hides completely after 850 ms away.
-Shift + F1 reveals the bar and enables interaction. Moving the pointer to its
-screen edge reveals it only while overlay interaction has focus. Game cursor
-movement or dragging keeps a collapsed bar hidden. Open attached widgets use
-the space released by the hidden bar, then move back when it returns. Hovering
-an attached widget during focused interaction keeps a visible bar open without
-reviving an already hidden bar.
+With auto-hide enabled, the native bar hides after 850 ms of inactivity outside
+the focused overlay. Shift + F1 reveals the bar and keeps it open while you move
+the pointer across the screen to use it. Open attached widgets use the space
+released by the hidden bar, then move back when it returns.
 
 Use the widget picker to add or remove app icons. Click an icon to open its
 panel, then click again to hide it. Attached panels stay beside the bar and
@@ -38,8 +35,11 @@ attach. The widget's app icon continues to control visibility in either state.
 Shift + F2 hides or restores the bar, widgets, popouts and alerts. Change it in
 Settings → Overlay by selecting the shortcut and pressing a modifier with a key.
 Shift + F1 enables interaction with the launcher bar and with attached and floating
-widgets when click-through is enabled. Returning focus to the game restores
-click-through on the bar and every widget panel. The launcher always requires
+widgets when click-through is enabled. By default, leaving Overkot restores
+click-through. Enable **Keep overlay interactive** in **Settings → Overlay →
+Interaction** to stay in interaction mode across app switches until you press
+the interaction shortcut again. A click-through reminder shows the current
+shortcut while this mode is active. The launcher always requires
 interaction or layout mode, including when widget click-through is disabled.
 Minimize uses the same hide state as Shift + F2. Overkot keeps its system tray
 icon while running, even before Soulframe starts. Choose **Show overlay** from

@@ -20,6 +20,7 @@ test('Linux passive input policy never queries Windows-only native focusability'
 const { configureOverlayWorkspace, configureOverlayPopout, refreshOverlayStack } = require('../src/modules/overlayWindowPolicy');
 function overlayContext(values) {
   return vm.createContext({ platformSupport: { platform: 'win32' }, appStatus: 'waiting', registeredShortcut: null, mouseFocusGraceUntil: 0,
+    config: { get: (_key, fallback) => fallback },
     OverlayShortcuts: require('../src/modules/overlayShortcuts'), registeredVisibilityShortcut: null, syncMouseShortcuts() {},
     BrowserWindow: { getAllWindows: () => [] },
     ...require('../src/modules/overlayDisplays'), broadcastOverlayDisplays() {},
@@ -32,7 +33,7 @@ function overlayContext(values) {
     raiseAlertWindows() {}, refreshOverlayWindowStack() {}, syncAlertVisibility() {},
     focusReminder: null, launchFocusChordUsed: false, requestWidgetTutorial() {},
     isTutorialComplete: require('../src/modules/tutorials').isTutorialComplete,
-    createFocusReminder: () => ({ start() {}, dispose() {}, dismiss() {} }), ...values });
+    createFocusReminder: () => ({ start() {}, refresh() {}, dispose() {}, dismiss() {} }), ...values });
 }
 
 
@@ -892,6 +893,43 @@ test('the interaction hotkey explicitly reveals the hidden rail and keeps focuse
   f.advance(1000);
   f.poll();
   assert.equal(f.context.dockAutoHidden, false, 'The focused keyboard session remains visible with the cursor elsewhere');
+  f.context.dockKeyboardActive = false;
+  f.advance(1000);
+  f.poll();
+  assert.equal(f.context.dockAutoHidden, false, 'The focused launcher stays visible as the pointer crosses the display');
+});
+
+test('persistent interaction survives foreground changes and ends on the second shortcut press', () => {
+  const f = dockPointerFixture();
+  f.data.overlayInteractionPersistent = true;
+  f.context.process = { pid: 123 };
+  f.context.shortcutCapture = false;
+  f.context.registeredShortcut = 'Ctrl+F8';
+  const map = f.win('dungeon');
+  f.context.dungeonOverlayWindow = map;
+  const reminder = [];
+  f.mainWindow._interactionReminder = { refresh() { reminder.push(f.run('overlayInteractive')); } };
+  f.run(main.slice(main.indexOf('function onNativeForeground('), main.indexOf('function startDockRuntime()')));
+  f.run(main.slice(main.indexOf('function dispatchOverlayShortcut('), main.indexOf('function releaseKeyboardShortcut(')));
+
+  f.run("dispatchOverlayShortcut('Ctrl+F8'); onNativeForeground(123); layoutEditing = true;");
+  f.advance(1000);
+  f.run('onNativeForeground(456)');
+  f.poll();
+  assert.equal(f.run('overlayInteractive'), true);
+  assert.equal(f.run('layoutEditing'), false);
+  assert.equal(f.context.dockAutoHidden, false);
+  assert.equal(reminder.at(-1), true);
+  for (const name of ['main', 'docked', 'widget', 'dungeon']) {
+    assert.equal(f.calls.filter(call => call[0] === name && call[1] === 'ignore').at(-1)[2], false, name);
+  }
+
+  f.run("dispatchOverlayShortcut('Ctrl+F8')");
+  assert.equal(f.run('overlayInteractive'), false);
+  assert.equal(reminder.at(-1), false);
+  for (const name of ['main', 'docked', 'widget', 'dungeon']) {
+    assert.equal(f.calls.filter(call => call[0] === name && call[1] === 'ignore').at(-1)[2], true, name);
+  }
 });
 
 test('genuine popout focus preserves the sidebar while disabling auto-hide keeps it visible outside the overlay', () => {

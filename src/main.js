@@ -771,6 +771,7 @@ app.on('before-quit', event => {
   gameFocusRequest?.abort();
   focusReminder?.dispose();
   focusReminder = null;
+  mainWindow?._interactionReminder?.dispose();
   moonsteelAlertWindow.close();
   syncAlertVisibility();
   // NSIS is already running when electron-updater asks us to quit. Let Electron
@@ -965,7 +966,7 @@ function isAnyOverlayWindowFocused() {
   return false;
 }
 
-/** Attach a blur handler that exits interactive mode when focus leaves all overlay windows. */
+/** Attach a blur handler that stops editing and releases nonpersistent interaction. */
 function attachOverlayBlurHandler(win) {
   configureOverlayPopout(win, mainWindow, platformSupport);
   if (platformSupport.platform === 'win32' && win !== mainWindow) {
@@ -992,7 +993,7 @@ function attachOverlayBlurHandler(win) {
       if (isAnyOverlayWindowFocused() || Date.now() - overlayFocusRequestedAt < 200 || Date.now() < mouseFocusGraceUntil) return;
       clearTimeout(shiftStartTimer);
       setLayoutEditing(false);
-      if (overlayInteractive) toggleOverlayInteraction(true);
+      if (overlayInteractive && (config.get('overlayInteractionPersistent', false) !== true || !registeredShortcut)) toggleOverlayInteraction(true);
     }, 100);
 
     // Re-evaluate focus-based auto-hide when switching away from Overkot windows.
@@ -1032,8 +1033,23 @@ function applyOverlayMousePolicy() {
     win.webContents.send('overlay-interaction-changed', overlayInteractive);
   }
   for (const win of [settingsWindow, tutorialWindow, changelogWindow, widgetsWindow, groupFinderWindow,
-    marketWindow, dailyBriefWindow, wikiWindow, mapWindow, calendarSettingsWindow, updateWindow]) {
+    marketWindow, dailyBriefWindow, wikiWindow, mapWindow, calendarSettingsWindow]) {
     if (win && !win.isDestroyed()) applyWindowMousePolicy(win, gameInputLocked);
+  }
+  syncUpdateWindowPolicy(gameInputLocked);
+  mainWindow?._interactionReminder?.refresh();
+}
+
+function syncUpdateWindowPolicy(gameInputLocked) {
+  const win = updateWindow;
+  if (!win || win.isDestroyed()) return;
+  applyWindowMousePolicy(win, gameInputLocked && !win._manualUpdate);
+  if (!win._updateReady || win._manualUpdate || overlayHiddenByUser || win.isMinimized()) return;
+  // Automatic notices may appear without taking focus when their controls can accept input.
+  if (gameInputLocked || mainHiddenForFocus) {
+    if (win.isVisible()) win.hide();
+  } else if (!win.isVisible()) {
+    win.showInactive();
   }
 }
 
@@ -1122,7 +1138,7 @@ async function restoreWindowCloseFocus() {
     return;
   }
 
-  toggleOverlayInteraction(true);
+  if (config.get('overlayInteractionPersistent', false) !== true || !registeredShortcut) toggleOverlayInteraction(true);
   const request = new AbortController();
   gameFocusRequest = request;
   try {
@@ -1354,22 +1370,42 @@ function startAppUpdates() {
 }
 
 function createUpdateWindow(focus = true) {
-  if (updateWindow && !updateWindow.isDestroyed()) {
-    if (focus) { updateWindow.show(); updateWindow.focus(); }
-    return;
+  if (focus && overlayHiddenByUser) return;
+  let win = updateWindow;
+  if (!win || win.isDestroyed()) {
+    win = new BrowserWindow({ width: 540, height: 600, minWidth: 360, minHeight: 420,
+      show: false, frame: false, title: 'Overkot updates',
+      icon: path.join(__dirname, '..', 'assets', platformSupport.platform === 'win32' ? 'overkot.ico' : 'overkot.png'),
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    });
+    updateWindow = win;
+    win.setAlwaysOnTop(true, 'screen-saver', dungeonOverlayWindow ? 4 : 1);
+    win.on('focus', () => { win._manualUpdate = true; });
+    attachOverlayBlurHandler(win);
+    win.once('ready-to-show', () => {
+      win._updateReady = true;
+      if (win._manualUpdate) showUpdateWindow(win);
+      else applyOverlayMousePolicy();
+    });
+    win.on('closed', () => { if (updateWindow === win) updateWindow = null; });
+    win.loadFile(path.join(__dirname, 'renderer', 'update-window.html'));
   }
-  updateWindow = new BrowserWindow({ width: 540, height: 600, minWidth: 360, minHeight: 420,
-    show: false, frame: false, title: 'Overkot updates',
-    icon: path.join(__dirname, '..', 'assets', platformSupport.platform === 'win32' ? 'overkot.ico' : 'overkot.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
-  });
-  attachOverlayBlurHandler(updateWindow);
-  updateWindow.once('ready-to-show', () => {
-    if (!updateWindow || updateWindow.isDestroyed()) return;
-    if (focus) updateWindow.show(); else updateWindow.showInactive();
-  });
-  updateWindow.loadFile(path.join(__dirname, 'renderer', 'update-window.html'));
-  updateWindow.on('closed', () => { updateWindow = null; });
+  if (focus) {
+    win._manualUpdate = true;
+    if (win._updateReady) showUpdateWindow(win);
+  }
+}
+
+function showUpdateWindow(win) {
+  if (win.isDestroyed()) return;
+  if (overlayHiddenByUser) { win._visibleBeforeOverlayHide = true; return; }
+  gameFocusRequest?.abort();
+  gameFocusRequest = null;
+  overlayFocusRequestedAt = Date.now();
+  applyOverlayMousePolicy();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
 }
 
 // ─── Window creation (mirrors Rust NativeOptions) ─────────
@@ -1459,6 +1495,19 @@ function createMainWindow() {
     });
     if (launchFocusChordUsed) focusReminder.dismiss();
     else focusReminder.start();
+    mainWindow._interactionReminder = createFocusReminder({ BrowserWindow, platformSupport,
+      rendererDirectory: path.join(__dirname, 'renderer'), persistent: true,
+      getDockBounds: () => railBounds(dockDisplay().bounds, config.get('dockEdge', 'bottom')),
+      getDisplay: () => dockDisplay().bounds, getEdge: () => config.get('dockEdge', 'bottom'),
+      getHotkey: () => registeredShortcut,
+      getLanguage: () => config.get('language', 'en'),
+      getFontFamily: () => Appearance.resolve(appearanceSession.effectiveConfig()).fontFamily,
+      onRaised: raiseAlertWindows,
+      canShow: () => !!mainWindow && !mainWindow.isDestroyed() && overlayInteractive
+        && config.get('overlayInteractionPersistent', false) === true && !!registeredShortcut
+        && !overlayHiddenByUser && !mainHiddenForFocus && (mainWindow.isVisible() || dockAutoHidden),
+    });
+    mainWindow._interactionReminder.start();
   });
 
   // Re-assert always-on-top periodically (games can steal z-order)
@@ -1487,6 +1536,7 @@ function createMainWindow() {
   mainWindow.on('closed', () => {
     focusReminder?.dispose();
     focusReminder = null;
+    mainWindow._interactionReminder?.dispose();
     clearTimeout(dockGeometryTimer);
     clearInterval(alwaysOnTopTimer);
     clearInterval(dockPollTimer);
@@ -2306,7 +2356,7 @@ function onNativeForeground(pid) {
   if (!nativeOverlayForeground && Date.now() - overlayFocusRequestedAt >= 200 && Date.now() >= mouseFocusGraceUntil) {
     clearTimeout(shiftStartTimer);
     setLayoutEditing(false);
-    if (overlayInteractive) toggleOverlayInteraction(true);
+    if (overlayInteractive && (config.get('overlayInteractionPersistent', false) !== true || !registeredShortcut)) toggleOverlayInteraction(true);
   }
   if (changed) applyOverlayMousePolicy();
 }
@@ -2329,9 +2379,11 @@ function startDockRuntime() {
     // Reconcile even while the rail is auto-hidden: native blur events can be
     // missed when windows close or the fullscreen game regains focus.
     const awaitingMouseFocus = Date.now() < mouseFocusGraceUntil;
-    if ((overlayInteractive || layoutEditing) && !awaitingMouseFocus && Date.now() - overlayFocusRequestedAt >= 200 && !isAnyOverlayWindowFocused()) {
+    const persistentInteraction = overlayInteractive && config.get('overlayInteractionPersistent', false) === true && !!registeredShortcut;
+    const releaseInteraction = overlayInteractive && !persistentInteraction;
+    if ((releaseInteraction || layoutEditing) && !awaitingMouseFocus && Date.now() - overlayFocusRequestedAt >= 200 && !isAnyOverlayWindowFocused()) {
       setLayoutEditing(false);
-      if (overlayInteractive) toggleOverlayInteraction(true);
+      if (releaseInteraction) toggleOverlayInteraction(true);
     }
     if (!mainWindow || mainWindow.isDestroyed() || (!mainWindow.isVisible() && !dockAutoHidden) || overlayHiddenByUser || mainHiddenForFocus) return;
     const overlayFocused = isAnyOverlayWindowFocused();
@@ -2346,11 +2398,13 @@ function startDockRuntime() {
     const overPanel = pointerInteraction && [...widgetWindows.values()].some(win => !win.isDestroyed() && win.isVisible() && pointInBounds(point, getWindowBounds(win)));
     const popoutFocused = [settingsWindow, tutorialWindow, widgetsWindow, changelogWindow, marketWindow, dailyBriefWindow, wikiWindow, groupFinderWindow, mapWindow, dungeonOverlayWindow, calendarSettingsWindow, updateWindow]
       .some(win => win && !win.isDestroyed() && win.isFocused());
-    // Keep an open rail stable while input is in a widget or its native menu,
-    // including keyboard navigation with the pointer outside the widget.
-    const panelInteraction = overlayInteractive && !dockAutoHidden && !mainWindow.isFocused();
-    const focusedActivity = overlayFocused && (layoutEditing || popoutFocused || panelInteraction || (dockKeyboardActive && mainWindow.isFocused()));
-    if (awaitingMouseFocus || hovered || (overPanel && !dockAutoHidden) || focusedActivity) { lastDockHover = Date.now(); setDockAutoHidden(false); }
+    // Keep an open rail stable during interaction, including while the pointer
+    // is travelling across the screen to the focused launcher or a widget.
+    const focusedActivity = overlayFocused && (layoutEditing || popoutFocused || (overlayInteractive && !dockAutoHidden)
+      || (dockKeyboardActive && mainWindow.isFocused()));
+    if (persistentInteraction || awaitingMouseFocus || hovered || (overPanel && !dockAutoHidden) || focusedActivity) {
+      lastDockHover = Date.now(); setDockAutoHidden(false);
+    }
     else if (config.get('dockAutoHide', false) && Date.now() - lastDockHover > 850) setDockAutoHidden(true);
     else if (!config.get('dockAutoHide', false)) setDockAutoHidden(false);
   }, 60);
@@ -2379,7 +2433,8 @@ function setOverlayHidden(hidden) {
     if (mainWindow?.isMinimized()) mainWindow.restore();
     mainWindow?.showInactive();
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed() && !alertWindows.has(win) && !win._moonsteelAlert && win._visibleBeforeOverlayHide && !win._widgetId) {
+      if (!win.isDestroyed() && !alertWindows.has(win) && !win._moonsteelAlert && win._visibleBeforeOverlayHide && !win._widgetId
+          && (win !== updateWindow || win._manualUpdate)) {
         if (win === dailyBriefWindow && win.isMinimized()) continue;
         if (win.isMinimized()) win.restore();
         win.showInactive();
@@ -2425,6 +2480,7 @@ ipcMain.on('shortcut-capture', (event, active) => {
   releaseKeyboardShortcut(registeredShortcut);
   releaseKeyboardShortcut(registeredVisibilityShortcut);
   registeredShortcut = registeredVisibilityShortcut = null;
+  mainWindow?._interactionReminder?.refresh();
   if (!syncMouseShortcuts(null, null)) handleMouseShortcutError(new Error('Mouse shortcut capture could not start.'));
 });
 
@@ -2745,18 +2801,23 @@ function createDungeonOverlay() {
   win.once('ready-to-show', () => {
     if (win.isDestroyed()) return;
     if (overlayHiddenByUser || gameHiddenActive) { win._visibleBeforeOverlayHide = true; return; }
-    if (overlayInteractive && !isAnyOverlayWindowFocused()) toggleOverlayInteraction(true);
+    const focusMap = overlayInteractive && isAnyOverlayWindowFocused();
+    if (overlayInteractive && !focusMap && (config.get('overlayInteractionPersistent', false) !== true || !registeredShortcut)) {
+      toggleOverlayInteraction(true);
+    }
     win.setBounds(dockDisplay().bounds);
     applyOverlayMousePolicy();
-    if (overlayInteractive) win.show();
+    if (focusMap) win.show();
     else win.showInactive();
     win.setBounds(dockDisplay().bounds);
-    if (overlayInteractive) win.focus();
+    if (focusMap) win.focus();
     refreshOverlayWindowStack();
   });
   win.on('closed', () => {
     dungeonOverlayWindow = null;
-    if (activatedInteraction && overlayInteractive) toggleOverlayInteraction(true);
+    if (activatedInteraction && overlayInteractive && (config.get('overlayInteractionPersistent', false) !== true || !registeredShortcut)) {
+      toggleOverlayInteraction(true);
+    }
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(true, 'screen-saver');
     for (const panel of widgetWindows.values()) if (!panel.isDestroyed()) panel.setAlwaysOnTop(true, 'screen-saver');
     for (const popup of [settingsWindow, tutorialWindow, widgetsWindow, changelogWindow, updateWindow, marketWindow, dailyBriefWindow, wikiWindow, groupFinderWindow, mapWindow, calendarSettingsWindow]) {
@@ -3001,6 +3062,7 @@ ipcMain.handle('save-config', (_e, newConfig) => {
   for (const key of ['dailyAutoLogin', 'dailyAutoReset']) if (Object.hasOwn(newConfig, key) && typeof newConfig[key] !== 'boolean') return false;
   if (Object.hasOwn(newConfig, 'dockEdge') && !EDGES.includes(newConfig.dockEdge)) return false;
   if (Object.hasOwn(newConfig, 'dockAutoHide') && typeof newConfig.dockAutoHide !== 'boolean') return false;
+  if (Object.hasOwn(newConfig, 'overlayInteractionPersistent') && typeof newConfig.overlayInteractionPersistent !== 'boolean') return false;
   if (Object.hasOwn(newConfig, 'dockWidgetOrder') && (!Array.isArray(newConfig.dockWidgetOrder)
     || newConfig.dockWidgetOrder.some(id => ![...ALL_WIDGET_IDS, 'market', 'daily'].includes(id))
     || new Set(newConfig.dockWidgetOrder).size !== newConfig.dockWidgetOrder.length)) return false;
@@ -3117,6 +3179,7 @@ ipcMain.handle('save-config', (_e, newConfig) => {
     applyGameHiddenState();
   }
   if (newConfig.showAlertsWhenHidden !== undefined || newConfig.enableAlertPopup !== undefined) syncAlertVisibility();
+  mainWindow?._interactionReminder?.refresh();
 
   return true;
 });
@@ -3785,7 +3848,7 @@ function applyGameHiddenState() {
       if (!wWin.isDestroyed()) wWin.hide();
     }
     // Hide popout sub-windows
-    for (const w of [settingsWindow, tutorialWindow, changelogWindow, widgetsWindow, groupFinderWindow, marketWindow, dailyBriefWindow, wikiWindow, mapWindow, dungeonOverlayWindow, calendarSettingsWindow, updateWindow]) {
+    for (const w of [settingsWindow, tutorialWindow, changelogWindow, widgetsWindow, groupFinderWindow, marketWindow, dailyBriefWindow, wikiWindow, mapWindow, dungeonOverlayWindow, calendarSettingsWindow]) {
       if (w && !w.isDestroyed()) w.hide();
     }
   } else if (!shouldHide && gameHiddenActive) {
@@ -3797,10 +3860,12 @@ function applyGameHiddenState() {
       syncWidgetWindows();
     }
     // Show popout sub-windows
-    for (const w of [settingsWindow, tutorialWindow, changelogWindow, widgetsWindow, groupFinderWindow, marketWindow, dailyBriefWindow, wikiWindow, mapWindow, dungeonOverlayWindow, calendarSettingsWindow, updateWindow]) {
+    for (const w of [settingsWindow, tutorialWindow, changelogWindow, widgetsWindow, groupFinderWindow, marketWindow, dailyBriefWindow, wikiWindow, mapWindow, dungeonOverlayWindow, calendarSettingsWindow]) {
       if (w && !w.isDestroyed() && !(w === dailyBriefWindow && w.isMinimized())) w.showInactive();
     }
   }
+  if (updateWindow && !updateWindow.isDestroyed()) applyOverlayMousePolicy();
+  else mainWindow?._interactionReminder?.refresh();
   syncAlertVisibility();
 }
 
