@@ -8,6 +8,7 @@
 // --moonsteel-only checks alert preferences and the passive full-monitor preview.
 // --tracking-report-only checks the Settings clipboard action in isolated windows.
 // --hotkeys-only records widget shortcuts and exercises their registered callbacks.
+// --dungeon-background-only checks independent background settings using the real save endpoint.
 if (process.platform !== 'win32') throw new Error('Settings native smoke requires Windows');
 if (!process.versions.electron) {
   const result = require('./run-packaged-check').runPackagedCheck(__filename, process.argv.slice(2), 100000,
@@ -31,6 +32,7 @@ const phase = label => console.log(`[settings-check +${Date.now() - startedAt}ms
 const nativeMouse = process.argv.includes('--native-mouse');
 const trackingReportOnly = process.argv.includes('--tracking-report-only');
 const hotkeysOnly = process.argv.includes('--hotkeys-only');
+const dungeonBackgroundOnly = process.argv.includes('--dungeon-background-only');
 const startupOnly = process.argv.includes('--startup-only');
 const startupChoice = process.argv.find(value => value.startsWith('--startup-layout='))?.split('=')[1] || 'current';
 if (startupOnly && !['current', 'named'].includes(startupChoice)) throw new Error('Choose --startup-layout=current or named');
@@ -379,12 +381,44 @@ async function closeSettings(win) {
 }
 
 app.whenReady().then(async () => {
-  if (hotkeysOnly) {
+  if (hotkeysOnly || dungeonBackgroundOnly) {
     const main = await until(() => find('index.html'), 'launcher');
     await until(() => !main.webContents.isLoading(), 'launcher loaded');
     await evaluate(main, 'window.api.openSettings()');
     const settings = await until(() => find('settings.html'), 'Settings');
     await until(() => evaluate(settings, "document.getElementById('settings-content')?.inert === false"), 'Settings initialized');
+    if (dungeonBackgroundOnly) {
+      await evaluate(settings, "document.getElementById('tab-widgets').click()");
+      const configure = (id, value) => evaluate(settings, `(() => {
+        const control = document.getElementById(${JSON.stringify(id)});
+        control.scrollIntoView({ block: 'nearest' });
+        if (control.type === 'checkbox') control.click();
+        else {
+          control.value = ${JSON.stringify(value ?? '')};
+          control.dispatchEvent(new Event('input', { bubbles: true }));
+          control.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      })()`);
+      for (const [prefix, color, opacity] of [['dungeon', '#421f30', '24'], ['dungeon-overlay', '#163851', '100']]) {
+        await configure('chk-' + prefix + '-background-fill');
+        await configure('color-' + prefix + '-background', color);
+        await configure('slider-' + prefix + '-opacity', opacity);
+      }
+      const saved = (glass, config) => config.dungeonMapBackgroundFill && config.dungeonOverlayBackgroundFill
+        && config.dungeonMapSeeThrough === glass && config.dungeonMapBackgroundColor === '#421f30' && config.dungeonMapBackgroundOpacity === 24
+        && config.dungeonOverlayBackgroundColor === '#163851' && config.dungeonOverlayBackgroundOpacity === 100;
+      await until(async () => saved(false, (await state(main)).config), 'different colours and opacity saved');
+      await configure('chk-dungeon-see-through');
+      await until(async () => saved(true, (await state(main)).config), 'compact see-through preserves both backgrounds');
+      for (const patch of [{ dungeonOverlayBackgroundOpacity: 101 }, { dungeonOverlayBackgroundFill: 'true' },
+        { dungeonMapBackgroundColor: '#000000', dungeonOverlayBackgroundColor: 'invalid' }]) {
+        assert.equal(await evaluate(settings, `window.api.saveConfig(${JSON.stringify(patch)})`), false);
+      }
+      assert.ok(saved(true, new ConfigStore().getAll()), 'both backgrounds survive reloading from disk');
+      assert.deepEqual(errors, []);
+      console.log('Verified independent compact and expanded dungeon backgrounds through Settings, IPC and a config reload.');
+      app.exit(0); return;
+    }
     await evaluate(settings, "document.getElementById('tab-hotkeys').click()");
     await until(() => evaluate(settings, "!document.getElementById('panel-hotkeys').hidden"), 'Hotkeys tab visible');
     const widget = 'widget-minimap', size = 'minimap-size';

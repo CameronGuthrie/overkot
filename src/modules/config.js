@@ -45,7 +45,12 @@ class ConfigStore {
       dungeonMapAutoSwitch: true,
       dungeonMapProgressiveReveal: true,
       dungeonMapSeeThrough: false,
+      dungeonMapBackgroundFill: false,
+      dungeonMapBackgroundColor: '#141414',
       dungeonMapBackgroundOpacity: 45,
+      dungeonOverlayBackgroundFill: false,
+      dungeonOverlayBackgroundColor: '#141414',
+      dungeonOverlayBackgroundOpacity: 45,
       dungeonMapOutlineColor: '#d8d8d8',
       language: 'en',
       theme: 'classic',
@@ -113,6 +118,8 @@ class ConfigStore {
     data.overlayInteractionPersistent = data.overlayInteractionPersistent === true;
     data.tutorialsEnabled = data.tutorialsEnabled !== false;
     data.dungeonMapProgressiveReveal = data.dungeonMapProgressiveReveal !== false;
+    data.dungeonMapBackgroundFill = data.dungeonMapBackgroundFill === true;
+    data.dungeonOverlayBackgroundFill = data.dungeonOverlayBackgroundFill === true;
     data.tutorialCompleted = normalizeTutorialCompleted(data.tutorialCompleted);
     data.temperTrackerPreferences = normalizeTemperTrackerPreferences(data.temperTrackerPreferences);
     data.titleTrackerPreferences = normalizeTitleTrackerPreferences(data.titleTrackerPreferences);
@@ -120,7 +127,8 @@ class ConfigStore {
     // older palette from a later deliberate choice of that same gold colour.
     if (!Object.hasOwn(data, 'playerMarkerOutlineColor') && typeof data.playerMarkerColor === 'string'
       && data.playerMarkerColor.toLowerCase() === '#f2d59b') data.playerMarkerColor = '#f4b642';
-    for (const [key, fallback] of [['playerMarkerColor', '#f4b642'], ['playerMarkerOutlineColor', '#241708'], ['dungeonMapOutlineColor', '#d8d8d8']]) {
+    for (const [key, fallback] of [['playerMarkerColor', '#f4b642'], ['playerMarkerOutlineColor', '#241708'],
+      ['dungeonMapOutlineColor', '#d8d8d8'], ['dungeonMapBackgroundColor', '#141414'], ['dungeonOverlayBackgroundColor', '#141414']]) {
       data[key] = typeof data[key] === 'string' && /^#[0-9a-f]{6}$/i.test(data[key]) ? data[key].toLowerCase() : fallback;
     }
     // Dungeon maps now live inside the minimap. Keep an enabled map visible

@@ -71,6 +71,8 @@ const checkboxSettings = {
   'chk-dungeon-auto-switch': ['dungeonMapAutoSwitch', true],
   'chk-dungeon-progressive-reveal': ['dungeonMapProgressiveReveal', true],
   'chk-dungeon-see-through': ['dungeonMapSeeThrough', false],
+  'chk-dungeon-background-fill': ['dungeonMapBackgroundFill', false],
+  'chk-dungeon-overlay-background-fill': ['dungeonOverlayBackgroundFill', false],
   'chk-live-player-tracking': ['livePlayerTracking', true],
   'chk-world-drops': ['showWorldDrops', true],
   'chk-dock-auto-hide': ['dockAutoHide', false],
@@ -78,11 +80,14 @@ const checkboxSettings = {
 };
 const opacitySettings = [
   ['slider-dungeon-opacity', 'dungeon-opacity-value', 'dungeonMapBackgroundOpacity', 45],
+  ['slider-dungeon-overlay-opacity', 'dungeon-overlay-opacity-value', 'dungeonOverlayBackgroundOpacity', 45],
 ];
 const mapColorSettings = [
   ['color-player-marker', 'player-marker-color-value', 'reset-player-marker-color', 'playerMarkerColor', '#f4b642'],
   ['color-player-marker-outline', 'player-marker-outline-color-value', 'reset-player-marker-outline-color', 'playerMarkerOutlineColor', '#241708'],
   ['color-dungeon-outline', 'dungeon-outline-color-value', 'reset-dungeon-outline-color', 'dungeonMapOutlineColor', '#d8d8d8'],
+  ['color-dungeon-background', 'dungeon-background-color-value', 'reset-dungeon-background-color', 'dungeonMapBackgroundColor', '#141414'],
+  ['color-dungeon-overlay-background', 'dungeon-overlay-background-color-value', 'reset-dungeon-overlay-background-color', 'dungeonOverlayBackgroundColor', '#141414'],
 ];
 const validMapColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 const moonsteelCheckboxes = [['chk-moonsteel-enabled', 'enabled'], ['chk-moonsteel-flash', 'flashEnabled'], ['chk-moonsteel-sound', 'soundEnabled']];
@@ -1008,7 +1013,13 @@ function bindEvents() {
         stopShortcutCapture();
         shortcutMessage = '';
       }
-      queueConfig({ [key]: $('#' + id).checked });
+      const checked = $('#' + id).checked;
+      const patch = { [key]: checked };
+      if (key === 'dungeonMapBackgroundFill' && checked && config.dungeonMapSeeThrough === true) {
+        patch.dungeonMapSeeThrough = false;
+        $('#chk-dungeon-see-through').checked = false;
+      }
+      queueConfig(patch);
       if (key === 'allowSingleKeyShortcuts') renderOverlayHotkey();
       if (key === 'marketRememberSession') renderMarket();
       if (key === 'livePlayerTracking') { renderPlayerTracking(); renderMoonsteelAlertControls(); }

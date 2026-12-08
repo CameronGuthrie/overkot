@@ -25,7 +25,6 @@ html:has(.dungeon-overlay-body),
   min-height: 0;
   aspect-ratio: auto;
   border-radius: 0;
-  background: transparent !important;
 }
 
 .dungeon-overlay-body .dungeon-map-heading,

@@ -203,11 +203,22 @@
           <label class="settings-check"><input type="checkbox" id="chk-dungeon-auto-switch"><span data-i18n="dungeonMapAutoSwitch">Show dungeon rooms in the minimap automatically</span></label>
           <label class="settings-check"><input type="checkbox" id="chk-dungeon-progressive-reveal" aria-describedby="dungeon-progressive-reveal-hint"><span data-i18n="dungeonMapProgressiveReveal">Reveal dungeon as you explore</span></label>
           <p id="dungeon-progressive-reveal-hint" class="settings-hint" data-i18n="dungeonMapProgressiveRevealHint">Turn this off to show the whole dungeon when its layout is available. Applies to the Mini-Map and expanded dungeon map.</p>
-          <label class="settings-check"><input type="checkbox" id="chk-dungeon-see-through"><span data-i18n="dungeonMapSeeThrough">Use a see-through dungeon map</span></label>
+          <fieldset class="dungeon-background-settings">
+            <legend data-i18n="settingsCompactDungeonMap">Compact dungeon map</legend>
+            <label class="settings-check"><input type="checkbox" id="chk-dungeon-see-through"><span data-i18n="dungeonMapSeeThrough">Use a see-through dungeon map</span></label>
+            <label class="settings-check"><input type="checkbox" id="chk-dungeon-background-fill"><span data-i18n="dungeonMapBackgroundFill">Use a custom dungeon map background</span></label>
+            <div class="option-row map-color-row"><label for="color-dungeon-background" data-i18n="dungeonMapBackgroundColor">Background colour</label><input type="color" id="color-dungeon-background" value="#141414"><output id="dungeon-background-color-value" for="color-dungeon-background">#141414</output><button id="reset-dungeon-background-color" class="settings-button" type="button" data-i18n="settingsHotkeyReset">Reset</button></div>
+            <div class="option-row slider-row"><label for="slider-dungeon-opacity" data-i18n="dungeonMapOpacity">Dungeon background opacity</label><input type="range" id="slider-dungeon-opacity" min="0" max="100" step="1" value="45"><output id="dungeon-opacity-value" for="slider-dungeon-opacity">45%</output></div>
+          </fieldset>
+          <fieldset class="dungeon-background-settings">
+            <legend data-i18n="settingsExpandedDungeonMap">Expanded dungeon map</legend>
+            <label class="settings-check"><input type="checkbox" id="chk-dungeon-overlay-background-fill"><span data-i18n="dungeonMapBackgroundFill">Use a custom dungeon map background</span></label>
+            <div class="option-row map-color-row"><label for="color-dungeon-overlay-background" data-i18n="dungeonMapBackgroundColor">Background colour</label><input type="color" id="color-dungeon-overlay-background" value="#141414"><output id="dungeon-overlay-background-color-value" for="color-dungeon-overlay-background">#141414</output><button id="reset-dungeon-overlay-background-color" class="settings-button" type="button" data-i18n="settingsHotkeyReset">Reset</button></div>
+            <div class="option-row slider-row"><label for="slider-dungeon-overlay-opacity" data-i18n="dungeonMapOpacity">Dungeon background opacity</label><input type="range" id="slider-dungeon-overlay-opacity" min="0" max="100" step="1" value="45"><output id="dungeon-overlay-opacity-value" for="slider-dungeon-overlay-opacity">45%</output></div>
+          </fieldset>
           <label class="settings-check"><input type="checkbox" id="chk-world-drops" aria-describedby="world-drops-hint world-drops-hidden-hint"><span data-i18n="settingsNearbyWeapons">Show nearby dropped weapons</span></label>
           <p id="world-drops-hint" class="settings-hint" data-i18n="settingsNearbyWeaponsHint">A dot and weapon name mark live ground drops. A sparkle marks confirmed Moonsteel weapons. Requires live player tracking on Windows or Linux.</p>
           <p id="world-drops-hidden-hint" class="settings-hint" data-i18n="settingsHiddenWeaponHint">Muted blue marks weapons your game considers picked up or hides from you.</p>
-          <div class="option-row slider-row"><label for="slider-dungeon-opacity" data-i18n="dungeonMapOpacity">Dungeon background opacity</label><input type="range" id="slider-dungeon-opacity" min="0" max="100" step="1" value="45"><output id="dungeon-opacity-value" for="slider-dungeon-opacity">45%</output></div>
         </div>
         <div class="settings-section">
           <h2 data-i18n="timers">Timers</h2>

@@ -225,6 +225,8 @@ test('a failed colour save returns the picker to the last confirmed colour', asy
     ['color-player-marker', 'player-marker-color-value', 'playerMarkerColor', '#aabbcc'],
     ['color-player-marker-outline', 'player-marker-outline-color-value', 'playerMarkerOutlineColor', '#0a0b0c'],
     ['color-dungeon-outline', 'dungeon-outline-color-value', 'dungeonMapOutlineColor', '#d1d2d3'],
+    ['color-dungeon-background', 'dungeon-background-color-value', 'dungeonMapBackgroundColor', '#141414'],
+    ['color-dungeon-overlay-background', 'dungeon-overlay-background-color-value', 'dungeonOverlayBackgroundColor', '#141414'],
   ]) {
     const view = settings({ saveConfig: async () => false });
     view.run(`bindEvents(); renderStatus = loadTranslations = populateLanguageDropdown = () => {}; applyConfigToDOM = renderMapColors; initialized = true; confirmedConfig = {${key}: "${confirmed}"}; config = {...confirmedConfig}; renderMapColors()`);
@@ -237,6 +239,64 @@ test('a failed colour save returns the picker to the last confirmed colour', asy
   }
 });
 
+test('compact dungeon fill reuses saved opacity and restores its colour after see-through mode', async () => {
+  const view = settings();
+  view.run('bindEvents(); renderStatus = loadTranslations = populateLanguageDropdown = renderOverlayHotkey = renderPlatformSupport = renderMarket = renderPlayerTracking = () => {}; initialized = true; confirmedConfig = {dungeonMapSeeThrough: true, dungeonMapBackgroundOpacity: 28}; config = {...confirmedConfig}; applyConfigToDOM()');
+  const fill = view.node('#chk-dungeon-background-fill'), glass = view.node('#chk-dungeon-see-through');
+  const color = view.node('#color-dungeon-background'), opacity = view.node('#slider-dungeon-opacity');
+  assert.equal(fill.checked, false);
+  assert.equal(color.value, '#141414');
+  assert.equal(view.node('#dungeon-opacity-value').textContent, '28%');
+  fill.checked = true;
+  fill.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(glass.checked, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(view.saves)), [{ dungeonMapBackgroundFill: true, dungeonMapSeeThrough: false }]);
+  color.value = '#0C1F3A'; color.change();
+  await new Promise(resolve => setImmediate(resolve));
+  opacity.value = '0'; opacity.change();
+  await new Promise(resolve => setImmediate(resolve));
+  glass.checked = true; glass.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fill.checked, true);
+  assert.equal(view.node('#dungeon-background-color-value').textContent, '#0C1F3A');
+  assert.equal(view.node('#dungeon-opacity-value').textContent, '0%');
+  view.run('receiveConfig({dungeonMapSeeThrough:false})');
+  assert.equal(fill.checked, true);
+  assert.equal(glass.checked, false);
+  view.node('#reset-dungeon-background-color').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(color.value, '#141414');
+  assert.equal(view.node('#dungeon-opacity-value').textContent, '0%');
+});
+
+test('expanded dungeon appearance saves and resets independently of compact see-through, colour and opacity', async () => {
+  const view = settings();
+  view.run('bindEvents(); renderStatus = loadTranslations = populateLanguageDropdown = renderOverlayHotkey = renderPlatformSupport = renderMarket = renderPlayerTracking = () => {}; initialized = true; confirmedConfig = {dungeonMapSeeThrough:true, dungeonMapBackgroundColor:"#123456", dungeonMapBackgroundOpacity:12}; config = {...confirmedConfig}; applyConfigToDOM()');
+  const fill = view.node('#chk-dungeon-overlay-background-fill'), color = view.node('#color-dungeon-overlay-background');
+  const opacity = view.node('#slider-dungeon-overlay-opacity');
+  assert.equal(fill.checked, false);
+  assert.equal(color.value, '#141414');
+  assert.equal(view.node('#dungeon-overlay-opacity-value').textContent, '45%');
+  fill.checked = true; fill.change();
+  await new Promise(resolve => setImmediate(resolve));
+  color.value = '#5A4321'; color.change();
+  await new Promise(resolve => setImmediate(resolve));
+  opacity.value = '100'; opacity.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(JSON.stringify(view.saves)), [
+    { dungeonOverlayBackgroundFill: true }, { dungeonOverlayBackgroundColor: '#5a4321' }, { dungeonOverlayBackgroundOpacity: 100 },
+  ]);
+  view.node('#reset-dungeon-overlay-background-color').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(color.value, '#141414');
+  assert.equal(view.node('#dungeon-overlay-opacity-value').textContent, '100%');
+  assert.equal(view.node('#color-dungeon-background').value, '#123456');
+  assert.equal(view.node('#chk-dungeon-see-through').checked, true);
+  assert.equal(view.node('#chk-dungeon-background-fill').checked, false);
+  assert.equal(view.node('#dungeon-opacity-value').textContent, '12%');
+});
+
 test('map appearance and dungeon controls belong only to the Mini-Map widget settings', () => {
   const html = fs.readFileSync(path.join(__dirname, '../src/renderer/settings.html'), 'utf8');
   const panels = new Map([...html.matchAll(/<section id="(panel-[^"]+)"[^>]*>([\s\S]*?)<\/section>/g)]
@@ -245,7 +305,9 @@ test('map appearance and dungeon controls belong only to the Mini-Map widget set
   assert.ok(widgets && overlay);
   assert.match(widgets, /id="minimap-widget-settings"/);
   for (const id of ['color-player-marker', 'color-player-marker-outline', 'color-dungeon-outline',
-    'chk-dungeon-auto-switch', 'chk-dungeon-progressive-reveal', 'chk-dungeon-see-through', 'slider-dungeon-opacity']) {
+    'chk-dungeon-auto-switch', 'chk-dungeon-progressive-reveal', 'chk-dungeon-see-through', 'chk-dungeon-background-fill',
+    'color-dungeon-background', 'slider-dungeon-opacity', 'chk-dungeon-overlay-background-fill', 'color-dungeon-overlay-background',
+    'slider-dungeon-overlay-opacity']) {
     assert.ok(widgets.includes(`id="${id}"`), `${id} is configurable with its widget`);
     assert.ok(!overlay.includes(`id="${id}"`), `${id} has no duplicate Overlay control`);
     assert.equal(html.split(`id="${id}"`).length, 2, `${id} has exactly one control`);

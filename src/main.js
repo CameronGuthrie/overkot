@@ -3177,10 +3177,11 @@ ipcMain.handle('save-config', (_e, newConfig) => {
     if (!bindings) return false;
     Object.assign(newConfig, bindings);
   }
-  if (['dungeonMapAutoSwitch', 'dungeonMapProgressiveReveal', 'dungeonMapSeeThrough', 'livePlayerTracking', 'showWorldDrops', 'showAlertsWhenHidden'].some(key => Object.hasOwn(newConfig, key) && typeof newConfig[key] !== 'boolean')) return false;
-  if (Object.hasOwn(newConfig, 'dungeonMapBackgroundOpacity') && (!Number.isFinite(newConfig.dungeonMapBackgroundOpacity)
-      || newConfig.dungeonMapBackgroundOpacity < 0 || newConfig.dungeonMapBackgroundOpacity > 100)) return false;
-  if (['playerMarkerColor', 'playerMarkerOutlineColor', 'dungeonMapOutlineColor'].some(key => Object.hasOwn(newConfig, key)
+  if (['dungeonMapAutoSwitch', 'dungeonMapProgressiveReveal', 'dungeonMapSeeThrough', 'dungeonMapBackgroundFill',
+    'dungeonOverlayBackgroundFill', 'livePlayerTracking', 'showWorldDrops', 'showAlertsWhenHidden'].some(key => Object.hasOwn(newConfig, key) && typeof newConfig[key] !== 'boolean')) return false;
+  if (['dungeonMapBackgroundOpacity', 'dungeonOverlayBackgroundOpacity'].some(key => Object.hasOwn(newConfig, key)
+    && (!Number.isFinite(newConfig[key]) || newConfig[key] < 0 || newConfig[key] > 100))) return false;
+  if (['playerMarkerColor', 'playerMarkerOutlineColor', 'dungeonMapOutlineColor', 'dungeonMapBackgroundColor', 'dungeonOverlayBackgroundColor'].some(key => Object.hasOwn(newConfig, key)
     && (typeof newConfig[key] !== 'string' || !/^#[0-9a-f]{6}$/i.test(newConfig[key])))) return false;
   if (typeof newConfig.marketRememberSession === 'boolean'
     && !market.setRememberSession(newConfig.marketRememberSession)) return false;

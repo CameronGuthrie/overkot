@@ -308,7 +308,7 @@ html[data-theme] :is(.minimap-locate-hint kbd, .map-locate-hint kbd, .dungeon-ma
 [data-theme] .minimap-locate-overlay { background: rgb(0 0 0 / calc(.55 * var(--surface-opacity, 1))); }
 [data-theme] .minimap-locate-hint kbd { background: rgb(255 255 255 / calc(.1 * var(--surface-opacity, 1))); }
 [data-theme] .collection-extras-rank.held { background: rgb(197 170 114 / calc(.1 * var(--surface-opacity, 1))); }
-html[data-theme] .dungeon-map-viewport { background: rgb(8 18 21 / calc(var(--dungeon-map-background-opacity, .45) * var(--surface-opacity, 1))); }
+html[data-theme] .dungeon-map:not([data-custom-fill='true']) .dungeon-map-viewport { background: rgb(8 18 21 / calc(var(--dungeon-map-background-opacity, .45) * var(--surface-opacity, 1))); }
 html[data-theme] .dungeon-map[data-see-through='true'] .dungeon-map-viewport { background: transparent; }
 html[data-theme] :is(.dungeon-map-empty button, .dungeon-map-controls button) { background: rgb(15 25 28 / calc(.65 * var(--surface-opacity, 1))); }
 html[data-theme] .dungeon-map-guide { background: rgb(12 15 18 / calc(.92 * var(--surface-opacity, 1))); }

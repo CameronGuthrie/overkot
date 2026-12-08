@@ -19,11 +19,11 @@ async function mount(initial, options = {}) {
   const drawing = { strokes: 0, clears: 0, fills: 0, maskFills: 0, images: [], text: [], points: [], arcs: [], clips: 0, rotations: [], translations: [], colors: [], calls: [], outlineEnds: [] };
   let now = 100000, nextTimer = 0, animationTime = 0, resizeCallback;
   let focused = options.focused !== false;
-  const element = { hidden: options.autoSwitch !== false, closest: () => null, querySelector(selector) { return nodes.get(selector); } };
+  const element = { hidden: options.autoSwitch !== false, closest: () => options.host || null, querySelector(selector) { return nodes.get(selector); } };
   for (const selector of ['.dungeon-map', '.dungeon-map-viewport', 'canvas', '.dungeon-map-empty', '.dungeon-map-empty-title',
     '.dungeon-map-empty-detail', '.dungeon-map-footer', '.dungeon-map-guide', '.dungeon-map-name', '.dungeon-map-mode',
     '.dungeon-map-room-count', ...['zoom-in', 'zoom-out', 'fit', 'retry', ...(options.allowManualAlignment !== false ? ['align', 'reset-alignment'] : []), ...(options.overlay ? ['close'] : ['glass']), ...(options.onExpand ? ['expand'] : [])].map(action => `[data-action="${action}"]`)]) {
-    nodes.set(selector, { dataset: {}, style: { setProperty() {} }, textContent: '', hidden: false, disabled: false,
+    nodes.set(selector, { dataset: {}, style: { setProperty(key, value) { this[key] = value; } }, textContent: '', hidden: false, disabled: false,
       clientWidth: 300, clientHeight: 250, getClientRects: () => element.hidden ? [] : [{}],
       getBoundingClientRect: () => ({ left: 0, top: 0 }), setAttribute() {}, title: '', captures: new Set(), releases: [],
       setPointerCapture(id) { this.captures.add(id); }, hasPointerCapture(id) { return this.captures.has(id); },
@@ -165,6 +165,40 @@ test('dungeon outlines never render room names or expose labels on hover', async
   await map.flush();
   assert.equal(map.nodes.get('.dungeon-map-viewport').title, '');
   assert.deepEqual(map.drawing.text, []);
+});
+
+test('compact and expanded dungeon maps apply their own fill, colour and opacity while outlines stay independent', async () => {
+  const classes = new Set();
+  const host = { classList: { toggle: (name, active) => active ? classes.add(name) : classes.delete(name), remove: name => classes.delete(name) } };
+  const compact = await mount(scene, { host }), expanded = await mount(scene, { overlay: true, autoSwitch: false });
+  const config = { dungeonMapBackgroundFill: true, dungeonMapBackgroundColor: '#385e8d', dungeonMapBackgroundOpacity: 25,
+    dungeonOverlayBackgroundFill: true, dungeonOverlayBackgroundColor: '#e58939', dungeonOverlayBackgroundOpacity: 100,
+    dungeonMapOutlineColor: '#abcdef' };
+  async function apply(patch) {
+    Object.assign(config, patch);
+    for (const map of [compact, expanded]) { map.events.config(config); await map.flush(); }
+  }
+  function check(map, color, opacity, seeThrough) {
+    const root = map.nodes.get('.dungeon-map');
+    assert.equal(root.style['--dungeon-map-background-color'], color);
+    assert.equal(root.style['--dungeon-map-background-opacity'], String(opacity));
+    assert.equal(root.dataset.seeThrough, String(seeThrough));
+    assert.equal(map.layers[0].getContext().strokeStyle, '#abcdef');
+  }
+  await apply({});
+  check(compact, '#385e8d', .25, false); check(expanded, '#e58939', 1, false);
+  assert.equal(classes.has('dungeon-map-glass'), true, 'The compact host allows the background alpha through');
+  await clickAction(compact, 'glass'); check(compact, '#385e8d', .25, true);
+  await apply({ dungeonMapSeeThrough: true });
+  check(expanded, '#e58939', 1, false);
+  await clickAction(compact, 'glass'); check(compact, '#385e8d', .25, false);
+  await apply({ dungeonMapSeeThrough: false, dungeonOverlayBackgroundFill: false, dungeonMapBackgroundOpacity: 0 });
+  check(compact, '#385e8d', 0, false); check(expanded, '#081215', 1, true);
+  await apply({ dungeonMapBackgroundFill: false, dungeonOverlayBackgroundFill: true, dungeonOverlayBackgroundOpacity: 0,
+    dungeonOverlayBackgroundColor: 'invalid' });
+  check(compact, '#081215', 0, false); check(expanded, '#141414', 0, false);
+  assert.equal(classes.has('dungeon-map-glass'), false);
+  compact.widget.destroy(); expanded.widget.destroy();
 });
 
 test('expanded dungeon mode keeps outlines unfilled and supports pan, zoom, fit and close', async () => {

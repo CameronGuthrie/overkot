@@ -1,5 +1,9 @@
 {
   "de": {
+    "dungeonMapBackgroundFill": "Eigenen Hintergrund für die Dungeonkarte verwenden",
+    "dungeonMapBackgroundColor": "Hintergrundfarbe",
+    "settingsCompactDungeonMap": "Kompakte Dungeonkarte",
+    "settingsExpandedDungeonMap": "Vergrößerte Dungeonkarte",
     "settingsHotkeys": "Tastenkürzel",
     "settingsToggleWidgets": "Widgets ein- oder ausblenden",
     "settingsWidgetHotkeyHint": "Widget-Kürzel funktionieren, wenn das jeweilige Widget aktiviert ist. Die Kartensteuerung gilt für die gerade geöffnete Karte.",
@@ -13,6 +17,10 @@
     "tourAppVisibilityBody": "Drücke {shortcut}, um das Overlay ein- oder auszublenden. Das Kürzel für die Interaktion lässt sich separat belegen. Beide findest du unter „Einstellungen → Tastenkürzel“."
   },
   "en": {
+    "dungeonMapBackgroundFill": "Use a custom dungeon map background",
+    "dungeonMapBackgroundColor": "Background colour",
+    "settingsCompactDungeonMap": "Compact dungeon map",
+    "settingsExpandedDungeonMap": "Expanded dungeon map",
     "settingsHotkeys": "Hotkeys",
     "settingsToggleWidgets": "Show or hide widgets",
     "settingsWidgetHotkeyHint": "Widget shortcuts work when the widget is enabled. Map controls use the currently open map.",
@@ -26,6 +34,10 @@
     "tourAppVisibilityBody": "Press {shortcut} to show or hide the overlay. You can change this shortcut and the interaction shortcut in Settings → Hotkeys."
   },
   "es": {
+    "dungeonMapBackgroundFill": "Usar un fondo personalizado para el mapa de la mazmorra",
+    "dungeonMapBackgroundColor": "Color de fondo",
+    "settingsCompactDungeonMap": "Mapa de mazmorra compacto",
+    "settingsExpandedDungeonMap": "Mapa de mazmorra ampliado",
     "settingsHotkeys": "Atajos",
     "settingsToggleWidgets": "Mostrar u ocultar widgets",
     "settingsWidgetHotkeyHint": "Los atajos de un widget funcionan cuando está activado. Los controles del mapa se aplican al mapa abierto.",
@@ -39,6 +51,10 @@
     "tourAppVisibilityBody": "Pulsa {shortcut} para mostrar u ocultar la superposición. Puedes cambiar este atajo y el de interacción en Ajustes → Atajos."
   },
   "fr": {
+    "dungeonMapBackgroundFill": "Personnaliser le fond de la carte du donjon",
+    "dungeonMapBackgroundColor": "Couleur de fond",
+    "settingsCompactDungeonMap": "Carte du donjon compacte",
+    "settingsExpandedDungeonMap": "Carte du donjon agrandie",
     "settingsHotkeys": "Raccourcis",
     "settingsToggleWidgets": "Afficher ou masquer les widgets",
     "settingsWidgetHotkeyHint": "Les raccourcis d’un widget fonctionnent quand il est activé. Les commandes de la carte s’appliquent à la carte ouverte.",
@@ -52,6 +68,10 @@
     "tourAppVisibilityBody": "Appuyez sur {shortcut} pour afficher ou masquer la superposition. Vous pouvez modifier ce raccourci et celui d’interaction dans Paramètres → Raccourcis."
   },
   "it": {
+    "dungeonMapBackgroundFill": "Usa uno sfondo personalizzato per la mappa del dungeon",
+    "dungeonMapBackgroundColor": "Colore di sfondo",
+    "settingsCompactDungeonMap": "Mappa del dungeon compatta",
+    "settingsExpandedDungeonMap": "Mappa del dungeon ingrandita",
     "settingsHotkeys": "Scorciatoie",
     "settingsToggleWidgets": "Mostra o nascondi widget",
     "settingsWidgetHotkeyHint": "Le scorciatoie funzionano quando il rispettivo widget è attivo. I comandi della mappa agiscono sulla mappa aperta.",
@@ -65,6 +85,10 @@
     "tourAppVisibilityBody": "Premi {shortcut} per mostrare o nascondere l’overlay. Puoi cambiare questa scorciatoia e quella di interazione in Impostazioni → Scorciatoie."
   },
   "ja": {
+    "dungeonMapBackgroundFill": "ダンジョンマップの背景をカスタマイズ",
+    "dungeonMapBackgroundColor": "背景色",
+    "settingsCompactDungeonMap": "コンパクトなダンジョンマップ",
+    "settingsExpandedDungeonMap": "拡大したダンジョンマップ",
     "settingsHotkeys": "ショートカット",
     "settingsToggleWidgets": "ウィジェットの表示切り替え",
     "settingsWidgetHotkeyHint": "ウィジェットのショートカットは、そのウィジェットが有効なときに使えます。マップ操作は現在開いているマップに適用されます。",
@@ -78,6 +102,10 @@
     "tourAppVisibilityBody": "{shortcut} を押すとオーバーレイの表示と非表示が切り替わります。このショートカットと操作用のショートカットは「設定 → ショートカット」で変更できます。"
   },
   "ko": {
+    "dungeonMapBackgroundFill": "던전 지도 배경 사용자 지정",
+    "dungeonMapBackgroundColor": "배경색",
+    "settingsCompactDungeonMap": "축소 던전 지도",
+    "settingsExpandedDungeonMap": "확장 던전 지도",
     "settingsHotkeys": "단축키",
     "settingsToggleWidgets": "위젯 표시 또는 숨기기",
     "settingsWidgetHotkeyHint": "위젯 단축키는 해당 위젯이 활성화되어 있을 때 작동합니다. 지도 조작은 현재 열려 있는 지도에 적용됩니다.",
@@ -91,6 +119,10 @@
     "tourAppVisibilityBody": "{shortcut} 단축키로 오버레이를 표시하거나 숨길 수 있습니다. 이 단축키와 상호작용 단축키는 설정 → 단축키에서 변경할 수 있습니다."
   },
   "pl": {
+    "dungeonMapBackgroundFill": "Użyj własnego tła mapy lochu",
+    "dungeonMapBackgroundColor": "Kolor tła",
+    "settingsCompactDungeonMap": "Mała mapa lochu",
+    "settingsExpandedDungeonMap": "Powiększona mapa lochu",
     "settingsHotkeys": "Skróty",
     "settingsToggleWidgets": "Pokaż lub ukryj widżety",
     "settingsWidgetHotkeyHint": "Skróty widżetu działają, gdy jest on włączony. Polecenia mapy dotyczą aktualnie otwartej mapy.",
@@ -104,6 +136,10 @@
     "tourAppVisibilityBody": "Naciśnij {shortcut}, aby pokazać lub ukryć nakładkę. Ten skrót oraz skrót interakcji możesz zmienić w sekcji Ustawienia → Skróty."
   },
   "pt": {
+    "dungeonMapBackgroundFill": "Usar um fundo personalizado no mapa da masmorra",
+    "dungeonMapBackgroundColor": "Cor de fundo",
+    "settingsCompactDungeonMap": "Mapa compacto da masmorra",
+    "settingsExpandedDungeonMap": "Mapa ampliado da masmorra",
     "settingsHotkeys": "Atalhos",
     "settingsToggleWidgets": "Mostrar ou ocultar widgets",
     "settingsWidgetHotkeyHint": "Os atalhos de um widget funcionam quando ele está ativado. Os controles do mapa atuam no mapa aberto.",
@@ -117,6 +153,10 @@
     "tourAppVisibilityBody": "Pressione {shortcut} para mostrar ou ocultar a sobreposição. Você pode mudar esse atalho e o de interação em Configurações → Atalhos."
   },
   "ru": {
+    "dungeonMapBackgroundFill": "Использовать свой фон карты подземелья",
+    "dungeonMapBackgroundColor": "Цвет фона",
+    "settingsCompactDungeonMap": "Компактная карта подземелья",
+    "settingsExpandedDungeonMap": "Развёрнутая карта подземелья",
     "settingsHotkeys": "Горячие клавиши",
     "settingsToggleWidgets": "Показать или скрыть виджеты",
     "settingsWidgetHotkeyHint": "Горячие клавиши виджета работают, когда он включён. Команды карты применяются к открытой карте.",
@@ -130,6 +170,10 @@
     "tourAppVisibilityBody": "Нажмите {shortcut}, чтобы показать или скрыть оверлей. Это сочетание и клавишу взаимодействия можно изменить в разделе «Настройки → Горячие клавиши»."
   },
   "tc": {
+    "dungeonMapBackgroundFill": "自訂地城地圖背景",
+    "dungeonMapBackgroundColor": "背景顏色",
+    "settingsCompactDungeonMap": "地城小地圖",
+    "settingsExpandedDungeonMap": "展開的地城地圖",
     "settingsHotkeys": "快捷鍵",
     "settingsToggleWidgets": "顯示或隱藏小工具",
     "settingsWidgetHotkeyHint": "啟用小工具後即可使用其快捷鍵。地圖控制會套用到目前開啟的地圖。",
@@ -143,6 +187,10 @@
     "tourAppVisibilityBody": "按 {shortcut} 即可顯示或隱藏遊戲覆蓋介面。這組快捷鍵和互動快捷鍵都可以在「設定 → 快捷鍵」中變更。"
   },
   "th": {
+    "dungeonMapBackgroundFill": "ใช้พื้นหลังแผนที่ดันเจี้ยนแบบกำหนดเอง",
+    "dungeonMapBackgroundColor": "สีพื้นหลัง",
+    "settingsCompactDungeonMap": "แผนที่ดันเจี้ยนแบบย่อ",
+    "settingsExpandedDungeonMap": "แผนที่ดันเจี้ยนแบบขยาย",
     "settingsHotkeys": "ปุ่มลัด",
     "settingsToggleWidgets": "แสดงหรือซ่อนวิดเจ็ต",
     "settingsWidgetHotkeyHint": "ปุ่มลัดของวิดเจ็ตจะทำงานเมื่อเปิดใช้วิดเจ็ตนั้น ส่วนคำสั่งแผนที่จะใช้กับแผนที่ที่เปิดอยู่",
@@ -156,6 +204,10 @@
     "tourAppVisibilityBody": "กด {shortcut} เพื่อแสดงหรือซ่อนโอเวอร์เลย์ เปลี่ยนปุ่มลัดนี้และปุ่มลัดสำหรับโต้ตอบได้ที่ การตั้งค่า → ปุ่มลัด"
   },
   "tr": {
+    "dungeonMapBackgroundFill": "Zindan haritasında özel arka plan kullan",
+    "dungeonMapBackgroundColor": "Arka plan rengi",
+    "settingsCompactDungeonMap": "Küçük zindan haritası",
+    "settingsExpandedDungeonMap": "Genişletilmiş zindan haritası",
     "settingsHotkeys": "Kısayollar",
     "settingsToggleWidgets": "Widget’ları göster veya gizle",
     "settingsWidgetHotkeyHint": "Widget kısayolları ilgili widget etkinken çalışır. Harita kontrolleri açık olan haritaya uygulanır.",
@@ -169,6 +221,10 @@
     "tourAppVisibilityBody": "Oyun içi katmanı göstermek veya gizlemek için {shortcut} tuşuna basın. Bu kısayolu ve etkileşim kısayolunu Ayarlar → Kısayollar bölümünde değiştirebilirsiniz."
   },
   "uk": {
+    "dungeonMapBackgroundFill": "Використовувати власне тло мапи підземелля",
+    "dungeonMapBackgroundColor": "Колір тла",
+    "settingsCompactDungeonMap": "Мінімапа підземелля",
+    "settingsExpandedDungeonMap": "Розгорнута мапа підземелля",
     "settingsHotkeys": "Гарячі клавіші",
     "settingsToggleWidgets": "Показати або приховати віджети",
     "settingsWidgetHotkeyHint": "Гарячі клавіші віджета працюють, коли він увімкнений. Команди мапи діють на відкриту мапу.",
@@ -182,6 +238,10 @@
     "tourAppVisibilityBody": "Натисніть {shortcut}, щоб показати або приховати накладку. Це сполучення та клавішу взаємодії можна змінити в розділі «Параметри → Гарячі клавіші»."
   },
   "zh": {
+    "dungeonMapBackgroundFill": "自定义地牢地图背景",
+    "dungeonMapBackgroundColor": "背景颜色",
+    "settingsCompactDungeonMap": "地牢小地图",
+    "settingsExpandedDungeonMap": "展开的地牢地图",
     "settingsHotkeys": "快捷键",
     "settingsToggleWidgets": "显示或隐藏小组件",
     "settingsWidgetHotkeyHint": "启用小组件后即可使用它的快捷键。地图操作适用于当前打开的地图。",

@@ -11,9 +11,15 @@ opacity** (0–100%). Progressive reveal is enabled by default on all platforms.
 Turn it off to show the full current dungeon layout as soon as it is available,
 in both the Mini-Map and expanded dungeon map. Turn it back on to restore the
 explored view; showing the full map does not mark its rooms as explored. The eye
-button changes the shared see-through preference. The crosshair centers and fits
+button switches the compact map to see-through mode. The crosshair centers and fits
 the map, diagonal arrows open the expanded map, and **+ / −** change zoom. Drag
 to pan and use the wheel to zoom. Background opacity is independent of room outlines.
+Under **Settings → Widgets → Mini-Map**, **Compact dungeon map** and **Expanded
+dungeon map** each have their own background switch, colour picker and opacity
+slider. Enable the custom background in the view you want to change. The initial
+colour is charcoal grey (`#141414`). Set opacity to 0% for clear, 100% for solid,
+or any value in between. For example, you can keep the compact map clear while
+using an opaque backdrop on the expanded map.
 In the expanded map, **Escape** returns input and focus to Soulframe while keeping
 the map and its current view visible. The interaction shortcut (default **Shift + F1**)
 enables map controls again. The close button returns to Mini-Map.

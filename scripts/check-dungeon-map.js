@@ -1,10 +1,12 @@
 // Real Chromium windows, production preload and widget host under app CSP.
 // Source: node scripts/check-dungeon-map.js --source
 // Packaged: node scripts/check-dungeon-map.js --packaged (after npm run pack)
+// Add --background-only to exercise the two dungeon map windows without input gestures.
 if (!process.versions.electron) {
   const args = process.argv.slice(2), env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const result = args.includes('--packaged') ? require('./run-packaged-check').runPackagedCheck(__filename, args, 90000, { windowsHide: false })
-    : require('node:child_process').spawnSync(require('electron'), [__filename, ...args], { env, stdio: 'inherit', windowsHide: false, timeout: 90000 });
+  const windowsHide = args.includes('--background-only');
+  const result = args.includes('--packaged') ? require('./run-packaged-check').runPackagedCheck(__filename, args, 90000, { windowsHide })
+    : require('node:child_process').spawnSync(require('electron'), [__filename, ...args], { env, stdio: 'inherit', windowsHide, timeout: 90000 });
   if (result.error) console.error(result.error.message);
   process.exit(result.status ?? 1);
 }
@@ -24,8 +26,10 @@ const withSerialization = value => !value?.extra_components || value.serializati
   cinematic_count: value.extra_components.cinematic?.length || 0, backdrop_count: value.extra_components.backdrop?.length || 0,
 } };
 const root = path.resolve(__dirname, '..'), packaged = process.argv.includes('--packaged');
+const backgroundOnly = process.argv.includes('--background-only');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
-const appRoot = packaged ? path.join(root, 'dist/win-unpacked/resources/app.asar') : root;
+const packagedRoot = process.env.OVERKOT_PACKAGED_DIRECTORY || path.join(root, 'dist', process.platform === 'linux' ? 'linux-unpacked' : 'win-unpacked');
+const appRoot = packaged ? path.join(packagedRoot, 'resources/app.asar') : root;
 // Node modules are bundled into main.js; this isolated backend fixture uses
 // source modules while the windows load the actual packaged renderer/preload.
 const { fitDungeonFrames } = require('../src/modules/dungeonFrameAlignment');
@@ -126,6 +130,69 @@ const minimapView = win => win.webContents.executeJavaScript(`(() => {
   return view;
 })()`);
 const dungeonDrawing = win => win.webContents.executeJavaScript("document.querySelector('.dungeon-map canvas').toDataURL()");
+
+async function backgroundSamplePoint(win) {
+  return win.webContents.executeJavaScript(`(() => {
+    const canvas = document.querySelector('.dungeon-map canvas'), bounds = canvas.getBoundingClientRect();
+    const context = canvas.getContext('2d');
+    for (const fy of [.2, .35, .5]) for (const fx of [.15, .35, .65]) {
+      const x = Math.floor(bounds.x + bounds.width * fx), y = Math.floor(bounds.y + bounds.height * fy);
+      if (document.elementFromPoint(x, y) !== canvas) continue;
+      const cx = Math.floor((x - bounds.x) * canvas.width / bounds.width), cy = Math.floor((y - bounds.y) * canvas.height / bounds.height);
+      if (context.getImageData(cx - 2, cy - 2, 5, 5).data.every((v, i) => i % 4 !== 3 || !v)) return {x, y};
+    }
+    throw new Error('No empty map position for background sampling');
+  })()`);
+}
+
+async function checkDungeonBackground(mini, expanded) {
+  async function sample(view) {
+    const image = await view.win.webContents.capturePage({ ...view.point, width: 1, height: 1 });
+    // NativeImage bitmap pixels are premultiplied BGRA, including any
+    // theme surfaces underneath the transparent viewport.
+    const [blue, green, red, alpha] = image.toBitmap();
+    return [red, green, blue, alpha];
+  }
+  const views = [];
+  for (const [name, win] of [['compact', mini], ['expanded', expanded]]) {
+    await until(async () => (await pixels(win)).neutral > 100, name + ' has visible room outlines');
+    views.push({ name, win, point: await backgroundSamplePoint(win), outlines: await dungeonDrawing(win) });
+  }
+  const compactDefault = await sample(views[0]), clear = [0, 0, 0, 0], dark = [20, 20, 20, 255], blue = [32, 96, 160, 255];
+  const cases = [
+    { patch: { dungeonMapBackgroundFill: true, dungeonMapBackgroundColor: '#141414', dungeonMapBackgroundOpacity: 100 },
+      compact: dark, expanded: clear },
+    { patch: { dungeonOverlayBackgroundFill: true, dungeonOverlayBackgroundColor: '#2060a0', dungeonOverlayBackgroundOpacity: 50 },
+      compact: dark, expanded: [16, 48, 80, 128] },
+    { patch: { dungeonMapBackgroundColor: '#884020', dungeonMapBackgroundOpacity: 50, dungeonOverlayBackgroundOpacity: 100 },
+      compact: [68, 32, 16, 128], expanded: blue },
+    { patch: { dungeonMapSeeThrough: true }, compact: clear, expanded: blue },
+    { patch: { dungeonMapSeeThrough: false, dungeonMapBackgroundOpacity: 0 }, compact: clear, expanded: blue },
+    { patch: { dungeonMapBackgroundFill: false, dungeonMapBackgroundOpacity: 45 }, compact: compactDefault, expanded: blue },
+    { patch: { dungeonMapBackgroundFill: true, dungeonMapBackgroundColor: '#141414', dungeonMapBackgroundOpacity: 100,
+      dungeonOverlayBackgroundOpacity: 0 }, compact: dark, expanded: clear },
+    { patch: { dungeonOverlayBackgroundFill: false, dungeonOverlayBackgroundOpacity: 100 }, compact: dark, expanded: clear },
+  ];
+  const original = { dungeonMapBackgroundFill: false, dungeonMapBackgroundColor: '#141414', dungeonMapBackgroundOpacity: 45,
+    dungeonOverlayBackgroundFill: false, dungeonOverlayBackgroundColor: '#141414', dungeonOverlayBackgroundOpacity: 45,
+    dungeonMapSeeThrough: false };
+  for (const key of Object.keys(original)) original[key] = config[key] ?? original[key];
+  const save = patch => mini.webContents.executeJavaScript(`window.api.saveConfig(${JSON.stringify(patch)})`);
+  for (const scenario of cases) {
+    await save(scenario.patch);
+    for (const view of views) {
+      const { name, win, outlines } = view, expected = scenario[name];
+      let actual;
+      const label = `${name} after ${JSON.stringify(scenario.patch)}`;
+      await until(async () => {
+        actual = await sample(view);
+        return actual.every((v, i) => Math.abs(v - expected[i]) <= 2);
+      }, label).catch(error => { throw new Error(`${error.message}. Expected RGBA ${expected}, got ${actual}`); });
+      assert.equal(await dungeonDrawing(win), outlines, label + ' preserves the original outlines and their alpha');
+    }
+  }
+  await save(original);
+}
 const traceCanvas = (win, selector = '.dungeon-map canvas') => win.webContents.executeJavaScript(`(() => {
   const context=document.querySelector(${JSON.stringify(selector)}).getContext('2d');
   window.__mapTrace={fill:[],stroke:[],rotate:[],arc:[],translate:[],paths:[]};
@@ -226,7 +293,7 @@ async function open(embedded = false, { manualPreview = true, followPlayer = man
     webPreferences: { preload: path.join(appRoot, 'src/preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   windows.push(win); win.webContents.on('console-message', ({ level, message }) => { if ((level === 'error' || level >= 3) && /Uncaught|Error invoking|ReferenceError|TypeError/.test(message)) errors.push(message); });
   await loadFixtureWindow(win, path.join(appRoot, 'src/renderer/widget-host.html'), { query: { widget: 'minimap', ...(embedded ? { embed: '1' } : {}) } }, manualPreview, followPlayer);
-  win.showInactive();
+  if (!backgroundOnly) win.showInactive();
   await until(() => win.webContents.executeJavaScript("!!document.querySelector('.dungeon-map')"), 'minimap mounted');
   assert.equal(await win.webContents.executeJavaScript("window.ALL_WIDGET_IDS.includes('dungeon-map') || !!document.querySelector('[data-widget=\"dungeon-map\"]')"), false, 'Dungeon map cannot be opened as a separate widget');
   return win;
@@ -237,7 +304,7 @@ async function openOverlay({ manualPreview = true } = {}) {
   windows.push(win); overlayWindow = win;
   win.webContents.on('console-message', ({ level, message }) => { if ((level === 'error' || level >= 3) && /Uncaught|Error invoking|ReferenceError|TypeError/.test(message)) errors.push(message); });
   await loadFixtureWindow(win, path.join(appRoot, 'src/renderer/dungeon-overlay.html'), undefined, manualPreview);
-  win.showInactive();
+  if (!backgroundOnly) win.showInactive();
   await until(() => win.webContents.executeJavaScript("!!document.querySelector('.dungeon-map')"), 'large dungeon overlay mounted');
   return win;
 }
@@ -309,6 +376,16 @@ app.whenReady().then(async () => {
   });
 
   let mini = await open();
+  if (backgroundOnly) {
+    transition(activeState);
+    await preview(mini);
+    const expanded = await openOverlay();
+    await preview(expanded);
+    await checkDungeonBackground(mini, expanded);
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({ ok: true, packaged, checks: ['independent compact and expanded dungeon fill, colour, alpha, see-through and outlines'] }));
+    return app.exit(0);
+  }
   const painted = win => win.webContents.executeJavaScript(`(() => {const canvas=document.querySelector('.dungeon-map canvas');if(!canvas.width||!canvas.height)return 0;const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let count=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0)count++;return count})()`);
   await until(async () => (await stats(mini)).mode === 'unavailable', 'outside state');
   assert.equal((await stats(mini)).miniActive, false);
@@ -359,6 +436,7 @@ app.whenReady().then(async () => {
     return occupied/(canvas.width*canvas.height);
   })()`);
   assert.ok(outlineCoverage > 0 && outlineCoverage < .1, 'The expanded view draws outlines, leaving its interior transparent');
+  await checkDungeonBackground(mini, expanded);
   await focusForGesture(expanded);
   await panKeepsDrawing(expanded, 'Focused fullscreen map outside interaction mode');
   setInteraction(true);
@@ -771,7 +849,7 @@ app.whenReady().then(async () => {
   await discovery.flush();
   assert.deepEqual(errors, []);
   const summary = { ok: true, packaged, fixtureSource, serviceSource: 'source production discovery and frame fitting; packaged renderer/preload when --packaged', exactRooms: scene.rooms.length, actualCaptures,
-    checks: ['minimap only', 'automatic entry and exit', 'three sizes', 'see-through and opacity', 'no room names or hover labels',
+    checks: ['minimap only', 'automatic entry and exit', 'three sizes', 'custom compact and expanded dungeon background colour and opacity', 'see-through and opacity', 'no room names or hover labels',
       'expansion selects the current world/dungeon map', 'distinct center and expand vector icons', 'large transparent outline-only dungeon overlay',
       'Escape returns to game with the panned map visible', 'expanded zoom/fit/close controls', 'interaction hint follows the configured chord',
       'focused native Mini-Map pan with click-through disabled', 'fullscreen pan requires focus and explicit interaction', 'native blur and interaction-off release pan capture', 'forwarded input cannot restart a cancelled pan',

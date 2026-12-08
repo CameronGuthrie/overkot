@@ -287,11 +287,20 @@ window.DungeonMapWidget = {
       setAppearance();
     }
     function setAppearance() {
-      root.dataset.seeThrough = String(overlay || !!settings.dungeonMapSeeThrough);
-      const opacity = Math.max(0, Math.min(100, Number(settings.dungeonMapBackgroundOpacity ?? 45))) / 100;
+      const customFill = (overlay ? settings.dungeonOverlayBackgroundFill : settings.dungeonMapBackgroundFill) === true;
+      const seeThrough = overlay ? !customFill : settings.dungeonMapSeeThrough === true;
+      const chosenColor = overlay ? settings.dungeonOverlayBackgroundColor : settings.dungeonMapBackgroundColor;
+      const color = window.MapAppearance.isColor(chosenColor) ? chosenColor : '#141414';
+      const percent = overlay ? settings.dungeonOverlayBackgroundOpacity : settings.dungeonMapBackgroundOpacity;
+      const opacity = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) / 100 : .45;
+      root.dataset.customFill = String(customFill);
+      root.dataset.seeThrough = String(seeThrough);
+      root.style.setProperty('--dungeon-map-background-color', customFill ? color : '#081215');
       root.style.setProperty('--dungeon-map-background-opacity', String(opacity));
-      $('[data-action="glass"]')?.setAttribute('aria-pressed', String(!!settings.dungeonMapSeeThrough));
-      widget?.classList.toggle('dungeon-map-glass', active && !!settings.dungeonMapSeeThrough);
+      $('[data-action="glass"]')?.setAttribute('aria-pressed', String(seeThrough));
+      // Let the viewport supply the whole fill. A themed card underneath it
+      // would make low opacity and even a zero-opacity custom fill look solid.
+      widget?.classList.toggle('dungeon-map-glass', active && (customFill || seeThrough));
       schedule();
     }
     function localizeControls() {

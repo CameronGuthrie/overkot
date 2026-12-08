@@ -289,16 +289,30 @@ test('map colours preserve six-digit selections and recover malformed saved valu
   assert.equal(defaults.playerMarkerColor, '#f4b642');
   assert.equal(defaults.playerMarkerOutlineColor, '#241708');
   assert.equal(defaults.dungeonMapOutlineColor, '#d8d8d8');
-  const chosen = migration({ playerMarkerColor: '#AD12FE', playerMarkerOutlineColor: '#3A271B', dungeonMapOutlineColor: '#112233' });
+  assert.equal(defaults.dungeonMapBackgroundColor, '#141414');
+  assert.equal(defaults.dungeonMapBackgroundFill, false);
+  assert.equal(defaults.dungeonOverlayBackgroundFill, false);
+  assert.equal(defaults.dungeonOverlayBackgroundColor, '#141414');
+  const chosen = migration({ playerMarkerColor: '#AD12FE', playerMarkerOutlineColor: '#3A271B', dungeonMapOutlineColor: '#112233',
+    dungeonMapBackgroundColor: '#34AF8D', dungeonMapBackgroundFill: true, dungeonMapBackgroundOpacity: 0,
+    dungeonOverlayBackgroundColor: '#F6AF71', dungeonOverlayBackgroundFill: false, dungeonOverlayBackgroundOpacity: 100 });
   assert.equal(chosen.playerMarkerColor, '#ad12fe');
   assert.equal(chosen.playerMarkerOutlineColor, '#3a271b');
   assert.equal(chosen.dungeonMapOutlineColor, '#112233');
+  assert.equal(chosen.dungeonMapBackgroundColor, '#34af8d');
+  assert.equal(chosen.dungeonMapBackgroundFill, true);
+  assert.equal(chosen.dungeonMapBackgroundOpacity, 0);
+  assert.equal(chosen.dungeonOverlayBackgroundColor, '#f6af71');
+  assert.equal(chosen.dungeonOverlayBackgroundFill, false);
+  assert.equal(chosen.dungeonOverlayBackgroundOpacity, 100);
   assert.deepEqual(migration(chosen), chosen);
   for (const invalid of [null, false, {}, [], 123, '', 'cyan', '#fff', '#ffffff00', '#12345g', ' #112233', '#112233;']) {
     const restored = migration({ playerMarkerColor: invalid, dungeonMapOutlineColor: '#123456' });
     assert.equal(restored.playerMarkerColor, '#f4b642');
     assert.equal(restored.dungeonMapOutlineColor, '#123456');
     assert.equal(migration({ dungeonMapOutlineColor: invalid }).dungeonMapOutlineColor, '#d8d8d8');
+    assert.equal(migration({ dungeonMapBackgroundColor: invalid }).dungeonMapBackgroundColor, '#141414');
+    assert.equal(migration({ dungeonOverlayBackgroundColor: invalid }).dungeonOverlayBackgroundColor, '#141414');
     assert.equal(migration({ playerMarkerOutlineColor: invalid }).playerMarkerOutlineColor, '#241708');
   }
 });
