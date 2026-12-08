@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "v0.0.30",
+      "changes": [
+        "Fixed the map losing track of your position in Midrath after you leave a dungeon with the host as a co-op client.",
+        "Fixed some co-op weapon drops disappearing from the map too early. If you’ve picked up a weapon and it’s still there for a teammate, its marker and name now turn muted blue.",
+        "Added shortcuts for individual widgets and controls under Settings → Hotkeys. You can show or hide a widget, switch the Mini-Map between compact and expanded, zoom, or centre the map on your character. These new shortcuts start unbound.",
+        "The compact and expanded dungeon maps now have separate background settings under Settings → Widgets → Mini-Map. Each has its own colour and opacity slider, so you can keep the compact map transparent and give the expanded map a solid background.",
+        "Fixed the Updates window sometimes missing release notes that were already visible in Info. It now shows the changelog for the version you’re downloading and lets you retry missing notes even after the download finishes."
+      ]
+    },
+    {
       "version": "v0.0.29",
       "changes": [
         "Added Keep overlay interactive under Settings → Overlay → Interaction. When enabled, the overlay stays interactive until you press the interaction shortcut again (Shift+F1 by default). An on-screen reminder shows your configured shortcut.",
