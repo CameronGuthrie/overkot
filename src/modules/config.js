@@ -83,6 +83,7 @@ class ConfigStore {
       dailyBriefVersion: 1,
       widgetVisibility: { daily: true },
       allowSingleKeyShortcuts: false,
+      widgetHotkeys: {},
       ...OverlayShortcuts.defaults,
       widgetDocked: {},
       widgetOpen: { daily: false },

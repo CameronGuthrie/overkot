@@ -6,6 +6,7 @@
 })(typeof window === 'object' ? window : globalThis, function () {
   'use strict';
   const MAX_AGE = 2000, MAX_ITEMS = 64, NEARBY_RADIUS = 80;
+  const UNAVAILABLE_COLOR = '#8eb5cd';
   const finite = value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e7;
   const position = value => value && ['x', 'y', 'z'].every(key => finite(value[key]));
   const fresh = (sampledAt, now) => Number.isFinite(sampledAt) && now >= sampledAt && now - sampledAt <= MAX_AGE;
@@ -74,11 +75,12 @@
         const screen = project(point.x, point.z);
         if (!screen || !Number.isFinite(screen.x) || !Number.isFinite(screen.y)
           || screen.x < 0 || screen.x > width || screen.y < 0 || screen.y > height) continue;
-        const { x, y } = screen;
+        const { x, y } = screen, unavailable = item.pickupTaken === true || item.locallyVisible === false;
+        const markerColor = unavailable ? UNAVAILABLE_COLOR : item.shiny ? '#da75ff' : '#fff';
         if (item.shiny) {
           context.save();
-          context.translate(x, y - (animate ? wave * 3 : 0));
-          const scale = animate ? 1 + (wave + 1) * .15 : 1;
+          context.translate(x, y - (animate && !unavailable ? wave * 3 : 0));
+          const scale = animate && !unavailable ? 1 + (wave + 1) * .15 : 1;
           context.scale(scale, scale);
           context.beginPath();
           for (let index = 0; index < 10; index++) {
@@ -87,16 +89,16 @@
             if (index === 0) context.moveTo(pointX, pointY); else context.lineTo(pointX, pointY);
           }
           context.closePath();
-          context.shadowBlur = 9; context.shadowColor = '#da75ff';
-          context.fillStyle = '#da75ff'; context.strokeStyle = '#ffffff'; context.lineWidth = 2.5;
+          context.shadowBlur = unavailable ? 0 : 9; context.shadowColor = markerColor;
+          context.fillStyle = markerColor; context.strokeStyle = '#ffffff'; context.lineWidth = 2.5;
           context.stroke(); context.fill(); context.shadowBlur = 0;
           context.beginPath(); context.moveTo(7, -6); context.lineTo(10, -6); context.moveTo(8.5, -7.5); context.lineTo(8.5, -4.5);
           context.strokeStyle = '#ffffff'; context.lineWidth = 1; context.stroke();
           context.restore();
-          paintedShiny = true;
+          if (!unavailable) paintedShiny = true;
         } else {
           context.beginPath(); context.arc(x, y, 3, 0, Math.PI * 2);
-          context.fillStyle = '#fff'; context.strokeStyle = 'rgba(0,0,0,.9)'; context.lineWidth = 2;
+          context.fillStyle = markerColor; context.strokeStyle = 'rgba(0,0,0,.9)'; context.lineWidth = 2;
           context.stroke(); context.fill();
         }
         context.font = `${item.shiny ? '700 12px' : '600 11px'} ${font}`;
@@ -113,7 +115,9 @@
         while ((overlapsPlayer() || labels.some(label => Math.abs(label.x - labelX) < (label.width + textWidth) / 2 + 4 && Math.abs(label.y - labelY) < (label.height + labelHeight) / 2 + 1)) && labelY < y + 35) labelY += labelHeight + 1;
         if (labelY + labelHeight <= height) {
           context.strokeStyle = item.shiny ? '#000000' : 'rgba(0,0,0,.95)'; context.lineWidth = item.shiny ? 2 : 3;
-          context.strokeText(text, labelX, labelY); context.fillStyle = item.shiny ? '#e098fb' : '#fff'; context.fillText(text, labelX, labelY);
+          context.strokeText(text, labelX, labelY);
+          context.fillStyle = item.shiny && !unavailable ? '#e098fb' : markerColor;
+          context.fillText(text, labelX, labelY);
           labels.push({ x: labelX, y: labelY, width: textWidth, height: labelHeight });
         }
         painted++;

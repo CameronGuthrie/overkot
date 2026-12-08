@@ -16,7 +16,7 @@ function fixture(detector) {
     BrowserWindow: { fromWebContents: sender => sender.window },
     ipcMain: { on: (channel, handler) => handlers.set(channel, handler) },
   });
-  vm.runInContext(main.slice(main.indexOf('async function exitDungeonOverlayInteraction()'), main.indexOf('function createDungeonOverlay()')), context);
+  vm.runInContext(main.slice(main.indexOf('async function exitDungeonOverlayInteraction()'), main.indexOf('function createDungeonOverlay(')), context);
   vm.runInContext(main.slice(main.indexOf("ipcMain.on('exit-dungeon-overlay-interaction'"), main.indexOf('// Only explicit feature actions')), context);
   return { context, map, calls, send: window => handlers.get('exit-dungeon-overlay-interaction')({ sender: { window } }),
     exit: () => vm.runInContext('exitDungeonOverlayInteraction()', context) };

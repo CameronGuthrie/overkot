@@ -7,6 +7,7 @@
 // --tutorials-only checks global tutorial controls without unrelated layout gestures.
 // --moonsteel-only checks alert preferences and the passive full-monitor preview.
 // --tracking-report-only checks the Settings clipboard action in isolated windows.
+// --hotkeys-only records widget shortcuts and exercises their registered callbacks.
 if (process.platform !== 'win32') throw new Error('Settings native smoke requires Windows');
 if (!process.versions.electron) {
   const result = require('./run-packaged-check').runPackagedCheck(__filename, process.argv.slice(2), 100000,
@@ -29,6 +30,7 @@ const startedAt = Date.now();
 const phase = label => console.log(`[settings-check +${Date.now() - startedAt}ms] ${label}`);
 const nativeMouse = process.argv.includes('--native-mouse');
 const trackingReportOnly = process.argv.includes('--tracking-report-only');
+const hotkeysOnly = process.argv.includes('--hotkeys-only');
 const startupOnly = process.argv.includes('--startup-only');
 const startupChoice = process.argv.find(value => value.startsWith('--startup-layout='))?.split('=')[1] || 'current';
 if (startupOnly && !['current', 'named'].includes(startupChoice)) throw new Error('Choose --startup-layout=current or named');
@@ -137,6 +139,7 @@ fixtureConfig.setMany({ clickThrough: true, hideWhenGameClosed: false, showOnlyW
   dockParadigmVersion: 1, startupLayoutPending: false,
 });
 const startupSize = { width: 437, height: 181 };
+if (hotkeysOnly) fixtureConfig.setMany({ widgetVisibility: { minimap: true, player: true }, livePlayerTracking: false, tutorialsEnabled: false });
 const currentBounds = { x: 150, y: 150, ...startupSize };
 const namedBounds = { x: 240, y: 180, ...startupSize };
 const startupSavedId = 'native-startup-named';
@@ -376,6 +379,60 @@ async function closeSettings(win) {
 }
 
 app.whenReady().then(async () => {
+  if (hotkeysOnly) {
+    const main = await until(() => find('index.html'), 'launcher');
+    await until(() => !main.webContents.isLoading(), 'launcher loaded');
+    await evaluate(main, 'window.api.openSettings()');
+    const settings = await until(() => find('settings.html'), 'Settings');
+    await until(() => evaluate(settings, "document.getElementById('settings-content')?.inert === false"), 'Settings initialized');
+    await evaluate(settings, "document.getElementById('tab-hotkeys').click()");
+    await until(() => evaluate(settings, "!document.getElementById('panel-hotkeys').hidden"), 'Hotkeys tab visible');
+    const widget = 'widget-minimap', size = 'minimap-size';
+    const bindings = async () => (await state(main)).config.widgetHotkeys;
+    assert.deepEqual(await bindings(), {}, 'widget controls start unbound');
+    async function record(action, key) {
+      await evaluate(settings, `document.getElementById('${action}-capture').click()`);
+      await until(() => evaluate(settings, `document.getElementById('${action}-capture').getAttribute('aria-pressed') === 'true'`), 'capture active');
+      for (const type of ['keyDown', 'keyUp']) settings.webContents.sendInputEvent({ type, keyCode: key, modifiers: ['control'] });
+      await until(async () => (await bindings())[action] === 'Ctrl+' + key && shortcuts.has('Ctrl+' + key), action + ' recorded and registered');
+    }
+    await record(widget, 'F8');
+    await record(size, 'F9');
+    assert.deepEqual(new ConfigStore().get('widgetHotkeys'), { [widget]: 'Ctrl+F8', [size]: 'Ctrl+F9' });
+    await record('player-equipment', 'F10');
+    await record('widget-player', 'F11');
+    await evaluate(settings, "document.querySelector('#panel-hotkeys h1').scrollIntoView(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    settings.webContents.invalidate();
+    await pause(150);
+    await capturePaint(settings, 'hotkeys');
+    shortcuts.get('Ctrl+F8')();
+    const mini = await until(() => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().includes('widget-host.html?widget=minimap')), 'compact minimap created');
+    await until(() => !mini.webContents.isLoading() && mini.isVisible() && evaluate(mini, 'Minimap.inited'), 'compact minimap ready');
+    shortcuts.get('Ctrl+F9')();
+    const expanded = await until(() => {
+      const win = find('map-window.html');
+      return win?.isVisible() && win;
+    }, 'shortcut opens the Midrath map');
+    assert.ok(lifecycle.some(event => event.id === expanded.id && event.method === 'showInactive'),
+      'expanding the map by shortcut does not request keyboard focus');
+    assert.equal(lifecycle.some(event => event.id === expanded.id && event.method === 'focus'), false);
+    shortcuts.get('Ctrl+F9')();
+    await until(() => !find('map-window.html')?.isVisible() && mini.isVisible(), 'same shortcut returns to compact minimap');
+    shortcuts.get('Ctrl+F8')();
+    await until(async () => (await state(main)).config.widgetOpen.minimap === false && !mini.isVisible(), 'widget shortcut closes minimap');
+    shortcuts.get('Ctrl+F11')();
+    const player = await until(() => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().includes('widget-host.html?widget=player')), 'Player widget created');
+    const selectedTab = () => evaluate(player, "document.querySelector('.player-tabs [aria-selected=true]')?.textContent");
+    await until(async () => !player.webContents.isLoading() && await selectedTab() === 'Overview', 'Player widget ready');
+    shortcuts.get('Ctrl+F10')();
+    await until(async () => await selectedTab() === 'Equipment', 'shortcut selects the Equipment tab');
+    await evaluate(settings, `document.getElementById('${widget}-reset').click()`);
+    await until(async () => !(widget in await bindings()) && !shortcuts.has('Ctrl+F8'), 'clearing a shortcut releases it');
+    assert.deepEqual(new ConfigStore().get('widgetHotkeys'), { [size]: 'Ctrl+F9', 'player-equipment': 'Ctrl+F10', 'widget-player': 'Ctrl+F11' }, 'clearing a binding preserves the others');
+    assert.deepEqual(errors, []);
+    console.log('Verified Hotkeys recording, saved bindings, widget toggling, map expansion, Player tab selection and clearing.');
+    app.exit(0); return;
+  }
   if (trackingReportOnly) {
     let copied;
     require('electron').clipboard.writeText = text => { copied = text; };
@@ -513,7 +570,7 @@ app.whenReady().then(async () => {
     app.exit(0);return;
   }
   checks.push('launcher open-settings IPC paints a themed native Settings surface and initializes controls');
-  for (const tab of ['appearance', 'overlay', 'widgets', 'connections', 'files', 'tutorials', 'updates', 'about']) {
+  for (const tab of ['appearance', 'overlay', 'hotkeys', 'widgets', 'connections', 'files', 'tutorials', 'updates', 'about']) {
     await click(settings, 'tab-' + tab);
     await until(() => evaluate(settings, `document.getElementById('tab-${tab}').getAttribute('aria-selected') === 'true'`), tab + ': native tab click selects panel');
     const panel = await evaluate(settings, `(() => {
@@ -525,7 +582,7 @@ app.whenReady().then(async () => {
   }
   assert.match(await evaluate(settings, "document.getElementById('icon-credits').textContent"), /Lucide/);
   assert.match(await evaluate(settings, "document.getElementById('icon-license-notices').textContent"), /ISC|Permission to use/);
-  checks.push('all eight tabs including About switch visible panels, paint nonblank content and include commercial icon licence credits');
+  checks.push('Settings tabs switch visible panels and paint nonblank content, and About includes icon licence credits');
   const savedLayoutId = await require('./layout-native-checks').checkLayouts({ settings, main, evaluate, until, click, state,
     capturePaint, checks, out, dialogs: appearanceDialogs, BrowserWindow });
   await click(settings, 'tab-appearance');

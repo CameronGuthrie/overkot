@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
-test('native drop snapshots require locally visible live weapons and preserve opaque identity', { skip: process.platform !== 'win32' }, () => {
+test('native drop snapshots preserve live weapon identity across local visibility changes', { skip: process.platform !== 'win32' }, () => {
   const root = path.resolve(__dirname, '..'), directory = path.join(root, '.build', 'world-drop-reader-tests');
   fs.mkdirSync(directory, { recursive: true });
   const source = path.join(directory, 'drop-walk-check.cs'), executable = path.join(directory, 'drop-walk-check.exe');
@@ -26,6 +26,8 @@ internal static class DropWalkChecks {
  static object Snapshot(object reader) {return readerType.GetField("DroppedItems").GetValue(reader);}
  static IList Items(object reader) {object snapshot=Snapshot(reader);return (IList)snapshot.GetType().GetField("Items").GetValue(snapshot);}
  static string Id(object reader) {return (string)Items(reader)[0].GetType().GetField("Id").GetValue(Items(reader)[0]);}
+ static bool? Visible(object reader) {return (bool?)Items(reader)[0].GetType().GetField("LocallyVisible").GetValue(Items(reader)[0]);}
+ static bool? Taken(object reader) {return (bool?)Items(reader)[0].GetType().GetField("PickupTaken").GetValue(Items(reader)[0]);}
  static void Require(bool value,string message) {if(!value)throw new Exception(message);}
  static void Sample(object reader,long avatar) {Call(reader,"RefreshDungeonFrames");Call(reader,"ReadDungeonFrames",avatar);}
  static int Main() {
@@ -58,20 +60,31 @@ internal static class DropWalkChecks {
     Field(profile,"Data",0x1000);Field(profile,"DataSize",0x1000);Field(profile,"Metadata",0x3000);Field(profile,"MetadataSize",0x2000);
     foreach(var pair in new[]{new[]{"ContextType","4300"},new[]{"ContextVtable","1300"},new[]{"RegionType","4400"},new[]{"RegionVtable","1400"},new[]{"LevelInfoType","4500"},new[]{"DropType","4200"},new[]{"DropVtable","1200"},new[]{"StoreItemType","4100"},new[]{"StoreItemVtable","1100"},new[]{"WeaponType","4000"},new[]{"AtomTable","3000"}})
      Field(profile,pair[0],module+Convert.ToInt32(pair[1],16));
-    Field(profile,"DropsSupported",true);Field(profile,"StoreReferenceOffset",0x960);Field(profile,"StoreWeaponOffset",0x28);
+    Field(profile,"DropsSupported",true);Field(profile,"PickupVisibilitySupported",true);Field(profile,"PickupTakenSupported",true);
+    Field(profile,"StoreReferenceOffset",0x960);Field(profile,"StoreWeaponOffset",0x28);
     readerType.GetField("profile",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(reader,profile);
     Sample(reader,avatar);Require(Items(reader).Count==1,"scaled nearby owned weapon is detected");string id=Id(reader);
     Require(id=="drop-1","identity is an opaque sequence, not a pointer");
     host.GetMethod("OutputWorldDrops",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new[]{Snapshot(reader)});
     Sample(reader,avatar);Require(Id(reader)==id,"unchanged live item keeps its identity");
+    Marshal.WriteByte(new IntPtr(entity+0x748),1);Sample(reader,avatar);
+    Require(Id(reader)==id&&Visible(reader)==true&&Taken(reader)==true,"taken pickup may remain locally visible");
+    host.GetMethod("OutputWorldDrops",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new[]{Snapshot(reader)});
+    Field(profile,"PickupTakenSupported",false);Sample(reader,avatar);
+    Require(Id(reader)==id&&Taken(reader)==null,"unknown taken layout cannot suppress nearby weapons");
+    Field(profile,"PickupTakenSupported",true);
     // The weapon remains in the region with unchanged type and resource
     // references during both phases of a visibility update.
     Marshal.WriteByte(new IntPtr(entity+0x2e9),0);Sample(reader,avatar);
-    Require(Items(reader).Count==0,"hide request drops the marker even before the local flag changes");
-    Marshal.WriteByte(new IntPtr(entity+0x2e9),1);Marshal.WriteByte(new IntPtr(entity+0x2f0),1);Sample(reader,avatar);
-    Require(Items(reader).Count==0,"an inactive local visibility flag excludes another player's loaded weapon");
+    Require(Id(reader)==id&&Visible(reader)==null,"transitional visibility preserves the weapon and its identity");
+    Marshal.WriteByte(new IntPtr(entity+0x2f0),1);Sample(reader,avatar);
+    Require(Id(reader)==id&&Visible(reader)==false,"locally hidden shared weapon survives a local pickup");
+    host.GetMethod("OutputWorldDrops",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new[]{Snapshot(reader)});
+    Field(profile,"PickupVisibilitySupported",false);Sample(reader,avatar);
+    Require(Id(reader)==id&&Visible(reader)==null,"unknown visibility layout still tracks the weapon");
+    Field(profile,"PickupVisibilitySupported",true);Marshal.WriteByte(new IntPtr(entity+0x2e9),1);
     Marshal.WriteByte(new IntPtr(entity+0x2f0),0x11);Sample(reader,avatar);
-    Require(Items(reader).Count==1&&Id(reader)!=id,"the weapon gets a fresh marker once its local visibility is confirmed");id=Id(reader);
+    Require(Id(reader)==id&&Visible(reader)==true,"the same weapon can become visible again");
     long resources=Allocate(32),weakOne=Allocate(8),weakTwo=Allocate(8),itemOne=Allocate(0x1d00),itemTwo=Allocate(0x1d00);
     Ptr(module+0x1500,module+0x2000);Ptr(itemOne,module+0x1500);Ptr(itemTwo,module+0x1500);Ptr(itemOne+8,weapon);Ptr(itemTwo+8,weapon);
     Ptr(weakOne,itemOne);Ptr(weakTwo,itemTwo);Ptr(resources,weakOne);Ptr(resources+8,weapon);Ptr(resources+16,weakTwo);Ptr(resources+24,weapon);
@@ -109,8 +122,10 @@ internal static class DropWalkChecks {
   assert.equal(result.error, undefined); assert.equal(result.status, 0, result.stdout + result.stderr);
   const snapshots = result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
   assert.deepEqual(snapshots[0].items, [{ id: 'drop-1', itemType: '/SF/Weapons/Melee/Test/TestWeapon',
-    position: { x: 10, y: 0, z: 20 }, shiny: null }]);
-  assert.equal(snapshots[0].status, 'available'); assert.equal(snapshots[1].status, 'unavailable');
-  assert.deepEqual(snapshots[1].items, []);
+    position: { x: 10, y: 0, z: 20 }, shiny: null, locallyVisible: true, pickupTaken: false }]);
+  assert.equal(snapshots[0].status, 'available');
+  assert.deepEqual(snapshots[1].items, [{ ...snapshots[0].items[0], pickupTaken: true }]);
+  assert.deepEqual(snapshots[2].items, [{ ...snapshots[1].items[0], locallyVisible: false }]);
+  assert.equal(snapshots[3].status, 'unavailable'); assert.deepEqual(snapshots[3].items, []);
   assert.ok(result.stdout.split(/\r?\n/).every(line => Buffer.byteLength(line) < 32768));
 });

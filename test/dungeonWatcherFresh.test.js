@@ -129,6 +129,33 @@ test('a client prefetch, unrelated stream, or cancelled stream cannot select a d
   }
 });
 
+test('Midrath base-layer aliases require a matching completed stream in the current session', () => {
+  const world = '/SF/Levels/Procs/MidrathProc', resource = world + '/WorldCode.lp';
+  const trigger = `StreamTrigger: Streaming started on level ${world} layer 0.`;
+  const request = `ClientImpl::StreamRegion: ${resource}, layer=4294967295, prefetch=1`;
+  const start = 'StartStreamedRegion(2047)';
+  const complete = `StreamTrigger: Streaming complete on level ${resource} layer 4294967295.`;
+  for (const sequence of [
+    [request, start, complete], [trigger, request, complete],
+    [trigger, request, 'StartStreamedRegion(256)', complete],
+    [trigger, request, `Net [Info]: Debug replay: ${start}`, complete],
+    [trigger, request, start, `Sys [Info]: Previously observed: ${complete}`],
+    [trigger, request, start, complete.replace('WorldCode', 'Other')],
+    [trigger, request, start, `${resource} fully destroyed [layer=4294967295]`, complete],
+    [trigger, request, start, 'StreamTrigger: Streaming started on level /SF/Levels/PlayerTower layer 0.', complete],
+    [trigger, request, start, `STATS EXIT_LEVEL ${world}`, complete],
+    [trigger, request, start, 'Game session has ended', complete],
+    [trigger, request, start, 'STATS ENTER_LEVEL /SF/Levels/PlayerTower', complete],
+    [trigger, request, start, 'LoadTriggers.lua: SetCurrentLocation: FallenFortressOne', complete],
+    [trigger, request, start, ...clientStream, complete],
+  ]) {
+    const watcher = new DungeonWatcher();
+    watcher._processLine(`STATS ENTER_LEVEL ${clientResource}`);
+    for (const line of sequence) watcher._processLine(line);
+    assert.notEqual(watcher.getState().levelPath, world, sequence.join('\n'));
+  }
+});
+
 test('late client completion cannot replace a newer explicit dungeon entry', () => {
   const watcher = new DungeonWatcher();
   clientStream.slice(0, -1).forEach(line => watcher._processLine(line));

@@ -118,6 +118,53 @@ test('a current game log with overworld evidence and no login record places the 
   assert.equal(f.tracking.getLocation().status, 'unavailable');
 });
 
+test('a client resumes live Midrath tracking after its dungeon unloads without an overworld ENTER event', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'overkot-client-return-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'EE.log');
+  const watcher = new DungeonWatcher({ candidates: () => [file] });
+  const world = '/SF/Levels/Procs/MidrathProc', worldResource = world + '/NewWorld.lp';
+  const level = '/SF/Levels/Procs/UnderCityCliffCave', dungeonResource = level + '/DungeonCode.lp';
+  const append = async lines => { await fs.appendFile(file, lines.join('\n') + '\n'); watcher._poll(); };
+  await append(['Sys [Info]: Logged in First Envoy', `STATS ENTER_LEVEL ${world}`]);
+  const previousWorld = watcher.getState().instanceId;
+  const f = await fixture(t, { processStartMs: (await fs.stat(file)).mtimeMs - 1000,
+    getState: () => watcher.getState(), getAccountId: start => watcher.getPlayerAccountId(null, start),
+    canShowAnonymousOverworld: start => watcher.canUseAreaWithoutAccount(start),
+    getAnonymousDungeonVisit: start => watcher.getAnonymousDungeonVisit(start),
+    isPlayerAreaCurrent: start => watcher.isPlayerAreaCurrent(start) });
+
+  await append([`StreamTrigger: Streaming started on level ${level} layer 256.`,
+    `ClientImpl::StreamRegion: ${dungeonResource}, layer=256, autonomous=0, prefetch=1`,
+    'StartStreamedRegion(256)', `StreamTrigger: Streaming complete on level ${dungeonResource} layer 256.`]);
+  f.pose();
+  assert.equal(f.tracking.getLocation().zone, level);
+  // The layer numbers below follow an observed Midrath return. The client
+  // does not need the Lua ENTER event that a host emits afterwards.
+  await append([`StreamTrigger: Destreaming complete on level ${dungeonResource} layer 256.`,
+    `StreamTrigger: Streaming started on level ${world} layer 0.`,
+    `ClientImpl::StreamRegion: ${worldResource}, layer=4294967295, autonomous=0, prefetch=1`,
+    'StartStreamedRegion(2047)']);
+  f.pose();
+  assert.equal(f.tracking.getStatus().status, 'waiting-for-area');
+  await append([`StreamTrigger: Streaming complete on level ${worldResource} layer 4294967295.`]);
+  assert.equal(f.tracking.getLocation().status, 'unavailable', 'wait for a new pose after changing areas');
+  f.now = 10100; f.pose({ position: { x: 17, y: 5, z: 90 } });
+  const marker = f.tracking.getLocation();
+  assert.equal(marker.isOverworld, true);
+  assert.equal(marker.zone, '/SF/Levels/MidrathRedux');
+  assert.deepEqual(marker.position, { x: 17, y: 5, z: 90 });
+  assert.equal(marker.instanceId, watcher.getState().instanceId);
+  assert.notEqual(marker.instanceId, previousWorld);
+  assert.equal(f.tracking.getStatus().status, 'tracking');
+
+  await append([`STATS EXIT_LEVEL ${dungeonResource}`, `${dungeonResource} fully destroyed [layer=256]`]);
+  const replay = new DungeonWatcher({ candidates: () => [file] });
+  replay._poll();
+  assert.deepEqual(replay.getState(), watcher.getState());
+  assert.equal(f.tracking.getLocation().instanceId, marker.instanceId);
+});
+
 test('restart inside a name-only login reveals the current dungeon and discards the trail on logout', async t => {
   const logDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'overkot-dungeon-replay-'));
   t.after(() => fs.rm(logDirectory, { recursive: true, force: true }));

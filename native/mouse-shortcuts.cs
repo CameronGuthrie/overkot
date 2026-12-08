@@ -28,11 +28,12 @@ public static class OverkotMouseShortcuts
 
     sealed class Bindings
     {
-        public string Interact, Visibility;
+        public string Interact;
+        public HashSet<string> OtherBindings = new HashSet<string>();
         public bool Capture;
         public uint Game;
         public IntPtr Settings;
-        public bool Matches(string stroke) { return stroke == Interact || stroke == Visibility; }
+        public bool Matches(string stroke) { return stroke == Interact || OtherBindings.Contains(stroke); }
     }
     sealed class Held { public string Stroke; public Bindings AtPress; }
     sealed class FocusRequest { public long Id, Time; public IntPtr Foreground; }
@@ -186,7 +187,7 @@ public static class OverkotMouseShortcuts
             if (fields[0] == "focus") { FocusOverlay(fields); continue; }
             uint game; long window;
             if (fields.Length == 5 && uint.TryParse(fields[3], out game) && long.TryParse(fields[4], out window))
-                current = new Bindings { Interact = fields[0], Visibility = fields[1], Capture = fields[2] == "1",
+                current = new Bindings { Interact = fields[0], OtherBindings = new HashSet<string>(fields[1].Split(',')), Capture = fields[2] == "1",
                                          Game = game, Settings = new IntPtr(window) };
         }
         // Covers both ordinary shutdown and an unexpectedly closed app.

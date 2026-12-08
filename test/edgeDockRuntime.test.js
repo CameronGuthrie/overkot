@@ -50,6 +50,7 @@ function visibilityFixture() {
       }
     },
     registeredVisibilityShortcut: null, visibilityShortcutWarning: '', shortcutCapture: false,
+    registeredWidgetShortcuts: {}, unavailableWidgetShortcuts: {},
     globalShortcut: {
       register(key, handler) {
         shortcutAttempts.push(key);

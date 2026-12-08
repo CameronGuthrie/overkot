@@ -3,6 +3,19 @@
 const OverlayShortcuts = (() => {
   const defaults = { interactionHotkey: 'Shift+F1', overlayVisibilityHotkey: 'Shift+F2' };
   const bindings = Object.keys(defaults);
+  const widgetIds = typeof module !== 'undefined' && module.exports
+    ? require('./widgetSizing').WIDGET_IDS : window.ALL_WIDGET_IDS;
+  const controls = {
+    'minimap-size': ['minimap', 'settingsMapSizeHotkey', 'Expand or collapse map'],
+    'minimap-zoom-in': ['minimap', 'mapZoomIn', 'Zoom in'],
+    'minimap-zoom-out': ['minimap', 'mapZoomOut', 'Zoom out'],
+    'minimap-center': ['minimap', 'mapCenterPlayer', 'Center on player'],
+    'player-overview': ['player', 'playerOverview', 'Overview'],
+    'player-equipment': ['player', 'playerEquipment', 'Equipment'],
+    'player-session': ['player', 'playerSession', 'Session'],
+    'player-boons': ['player', 'playerBoons', 'Boons'],
+  };
+  const actions = [...new Set([...widgetIds, 'daily', 'market'])].map(id => 'widget-' + id).concat(Object.keys(controls));
   const modifiers = new Set(['ctrl', 'shift', 'alt', 'super', 'altgr']);
   const mouseInputs = ['Mouse1', 'Mouse2', 'Mouse3', 'Mouse4', 'Mouse5', 'WheelUp', 'WheelDown', 'WheelLeft', 'WheelRight'];
   const namedKeys = new Set(('plus space tab capslock numlock scrolllock backspace delete insert enter up down left right home end '
@@ -60,6 +73,15 @@ const OverlayShortcuts = (() => {
       normalized[key] = fallback;
       used.add(shortcutIdentity(fallback, platform));
     }
+    if (Object.hasOwn(config, 'widgetHotkeys')) {
+      normalized.widgetHotkeys = {};
+      for (const action of actions) {
+        const value = config.widgetHotkeys?.[action], id = shortcutIdentity(value, platform);
+        if (!validShortcut(value, allowSingleKeyShortcuts, platform) || used.has(id)) continue;
+        normalized.widgetHotkeys[action] = value;
+        used.add(id);
+      }
+    }
     return normalized;
   }
 
@@ -71,11 +93,23 @@ const OverlayShortcuts = (() => {
     }
     if (shortcutIdentity(next.interactionHotkey, platform) === shortcutIdentity(next.overlayVisibilityHotkey, platform)) return null;
     const normalized = normalizeShortcuts(next, platform);
-    return Object.fromEntries(bindings.filter(key => normalized[key] !== current[key] || Object.hasOwn(patch, key))
+    const result = Object.fromEntries(bindings.filter(key => normalized[key] !== current[key] || Object.hasOwn(patch, key))
       .map(key => [key, normalized[key]]));
+    if (Object.hasOwn(patch, 'widgetHotkeys')) {
+      if (!patch.widgetHotkeys || typeof patch.widgetHotkeys !== 'object' || Array.isArray(patch.widgetHotkeys)
+          || Object.entries(patch.widgetHotkeys).some(([action, value]) =>
+            !actions.includes(action) || !Object.hasOwn(normalized.widgetHotkeys, action) || normalized.widgetHotkeys[action] !== value)) return null;
+      result.widgetHotkeys = normalized.widgetHotkeys;
+    } else if (Object.keys(current.widgetHotkeys || {}).some(action => !normalized.widgetHotkeys[action])) {
+      // Disabling single-key mode may clear incompatible bindings. Assigning an
+      // overlay chord already owned by a widget must report a conflict.
+      if (bindings.some(key => Object.hasOwn(patch, key))) return null;
+      result.widgetHotkeys = normalized.widgetHotkeys;
+    }
+    return result;
   }
 
-  return { bindings, defaults, isMouseShortcut, nativeMouseBinding, validShortcut, shortcutIdentity, normalizeShortcuts, shortcutPatch };
+  return { bindings, defaults, actions, controls, isMouseShortcut, nativeMouseBinding, validShortcut, shortcutIdentity, normalizeShortcuts, shortcutPatch };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = OverlayShortcuts;

@@ -519,6 +519,11 @@ window.DungeonMapWidget = {
     if (api.onDungeonStateChanged) unsubscribers.push(api.onDungeonStateChanged(refresh));
     if (api.onMapTilesUpdated) unsubscribers.push(api.onMapTilesUpdated(() => refresh()));
     if (api.onConfigChanged) unsubscribers.push(api.onConfigChanged(setConfig));
+    if (api.onWidgetShortcut) unsubscribers.push(api.onWidgetShortcut(action => {
+      if (!active) return;
+      const controls = { 'minimap-zoom-in': 'zoom-in', 'minimap-zoom-out': 'zoom-out', 'minimap-center': 'fit' };
+      if (controls[action]) $('[data-action="' + controls[action] + '"]')?.click();
+    }));
     if (api.onOverlayInteraction) unsubscribers.push(api.onOverlayInteraction(next => {
       interactionRevision++;
       interactionActive = next === true;

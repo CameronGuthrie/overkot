@@ -27,6 +27,8 @@ Already cloned the repo? Run `git submodule update --init --recursive` to fetch 
 
 **In game**, press <kbd>Shift</kbd> + <kbd>F1</kbd> to interact with the overlay and open the widget picker. Press the shortcut again to return control to Soulframe.
 
+In **Settings → Hotkeys**, you can bind a key combination to open or close an enabled widget. Mini-Map has bindings to expand and shrink the map, zoom, and center on the player. The Player widget has bindings for its four tabs. These shortcuts start unbound.
+
 ## Build a package
 
 Run a build on its target operating system. Each command writes the package and a `.sha256` checksum to `dist/`. Build one format at a time because the commands share a staging directory.

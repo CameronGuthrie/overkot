@@ -33,7 +33,7 @@ of it. The rail highlights **Release to dock**. Release the mouse (or Shift) to
 attach. The widget's app icon continues to control visibility in either state.
 
 Shift + F2 hides or restores the bar, widgets, popouts and alerts. Change it in
-Settings → Overlay by selecting the shortcut and pressing a modifier with a key.
+**Settings → Hotkeys** by selecting its binding and pressing a modifier with a key.
 Shift + F1 enables interaction with the launcher bar and with attached and floating
 widgets when click-through is enabled. By default, leaving Overkot restores
 click-through. Enable **Keep overlay interactive** in **Settings → Overlay →
@@ -45,6 +45,13 @@ Minimize uses the same hide state as Shift + F2. Overkot keeps its system tray
 icon while running, even before Soulframe starts. Choose **Show overlay** from
 the tray menu to open the launcher and interact with it, or **Quit** to exit.
 A conflicting shortcut is rejected.
+
+You can also assign shortcuts to open and close individual widgets. For example,
+enable Mini-Map in the widget picker, then open **Settings → Hotkeys**. Choose one
+shortcut to show or hide Mini-Map and another to switch between the compact
+and expanded map. Zoom and centering have separate bindings. Widget shortcuts
+start unbound. Select **Clear** to remove a binding, or press Escape while
+recording to keep the previous one.
 
 Widget title strips are removed. Settings → Appearance → Widget outline opacity
 can make card outlines completely invisible, including in High Contrast.

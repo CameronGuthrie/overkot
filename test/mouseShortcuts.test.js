@@ -20,14 +20,15 @@ function fixture(platform = 'win32') {
   return { monitor, children, events };
 }
 
-test('mouse monitoring is lazy and sends only the two bindings, capture mode and window IDs', () => {
+test('mouse monitoring is lazy and sends only configured mouse bindings, capture mode and window IDs', () => {
   const { monitor, children, events } = fixture();
   assert.ok(monitor.setState({ interactionHotkey: 'F11', overlayVisibilityHotkey: 'Ctrl+F2' }));
   assert.equal(children.length, 0);
-  const state = { interactionHotkey: 'Ctrl+Mouse4', overlayVisibilityHotkey: 'WheelLeft', gamePid: 321, settingsHwnd: '12345' };
+  const state = { interactionHotkey: 'Ctrl+Mouse4', overlayVisibilityHotkey: 'WheelLeft',
+    widgetHotkeys: ['Mouse5', 'Ctrl+F8', 'Shift+WheelUp'], gamePid: 321, settingsHwnd: '12345' };
   assert.ok(monitor.setState(state));
   const [child] = children;
-  assert.equal(child.stdin.read().toString(), 'Ctrl+Mouse4|WheelLeft|0|321|12345\n');
+  assert.equal(child.stdin.read().toString(), 'Ctrl+Mouse4|WheelLeft,Mouse5,Shift+WheelUp|0|321|12345\n');
   assert.ok(monitor.setState(state));
   assert.equal(child.stdin.read(), null);
   child.stdout.write('ready\npress:Ctrl+Mouse4\ncapture:garbage\npress:F11\n');

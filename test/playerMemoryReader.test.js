@@ -13,7 +13,7 @@ const status = (value = 'tracking', fields = identity) => ({ type: 'status', sta
 const pose = (fields = {}) => ({ type: 'pose', source: 'memory', timestamp: now, position: { x: 12, y: -4, z: 56 }, heading: -90, ...fields });
 const worldDrops = (fields = {}) => ({ type: 'world-drops', source: 'memory', timestamp: now, status: 'available',
   items: [{ id: 'opaque-drop-a', itemType: '/SF/Weapons/Melee/OneHand/MockeryStultion/MockeryStultionMeleeWeapon',
-    position: { x: 13, y: -4, z: 57 }, shiny: null }], ...fields });
+    position: { x: 13, y: -4, z: 57 }, shiny: null, locallyVisible: false, pickupTaken: true }], ...fields });
 const dungeonRoot = fields => ({ source: 'stream-region', levelPath: '/SF/Levels/Procs/UnderCityGauntlet',
   layoutCode: 'ShGaIa5IZlKJq676AAGIIAhAEYA',
   matrix: [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 100, -3, 200, 1], ...fields });

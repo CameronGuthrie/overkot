@@ -13,6 +13,7 @@ internal static partial class PlayerPositionReader
     const int MaximumImageBytes = 96 * 1024 * 1024;
     const int ChunkBytes = 1024 * 1024;
     const int PickupVisibilityOffset = 0x2e9, PickupVisibilityFlagsOffset = 0x2f0;
+    const int PickupTakenOffset = 0x748;
     const byte PickupVisibleFlag = 0x10;
 #if !LINUX
     const int MappedChunkBytes = 32 * ChunkBytes;
@@ -144,7 +145,7 @@ internal static partial class PlayerPositionReader
         public string Id, ItemType;
         public float[] Position;
         public double DistanceSquared;
-        public bool? Shiny;
+        public bool? Shiny, LocallyVisible, PickupTaken;
     }
 
     sealed class WorldDrops
@@ -166,7 +167,7 @@ internal static partial class PlayerPositionReader
         public long ResourceManager;
         public WorldDropShiny ShinyProfile;
         public int StoreReferenceOffset, StoreWeaponOffset;
-        public bool DropsSupported;
+        public bool DropsSupported, PickupVisibilitySupported, PickupTakenSupported;
 
         public static ImageProfile Headers(byte[] headers, long moduleBase, int size)
         {
@@ -316,7 +317,7 @@ internal static partial class PlayerPositionReader
                 store = NamedType("SFWeaponStoreItem"), weapon = NamedType("SFWeapon");
             if (drop == null || pickup == null || store == null || weapon == null || drop.Parent != pickup.Type) return;
             long dropVtable = FactoryVtable(drop), storeVtable = FactoryVtable(store);
-            if (dropVtable == 0 || storeVtable == 0 || !IsData(dropVtable + 0x5b0) || !SupportsPickupVisibility(dropVtable)) return;
+            if (dropVtable == 0 || storeVtable == 0 || !IsData(dropVtable + 0x5b0)) return;
             long generator = Pointer(dropVtable + 0x5b0);
             if (!IsCode(generator) || !IsCode(generator + 0x140)) return;
             int referenceOffset = 0, weaponOffset = 0, start = (int)(generator - Base);
@@ -347,6 +348,8 @@ internal static partial class PlayerPositionReader
                     table = candidate;
                 }
             if (table == 0) return;
+            PickupVisibilitySupported = SupportsPickupVisibility(dropVtable);
+            PickupTakenSupported = SupportsPickupTaken(dropVtable);
             DropType = drop.Type; DropVtable = dropVtable; StoreItemType = store.Type;
             StoreItemVtable = storeVtable; WeaponType = weapon.Type; AtomTable = table;
             StoreReferenceOffset = referenceOffset; StoreWeaponOffset = weaponOffset;
@@ -369,6 +372,23 @@ internal static partial class PlayerPositionReader
                 Match(first + 0xd2, 0x48, 0xff, 0xa0, 0xd8, 0x02, 0x00, 0x00) &&
                 Match(second + 0x15, 0x80, 0xa1, 0xf0, 0x02, 0x00, 0x00, 0xef, 0x0f, 0xb6, 0xc2, 0xc0, 0xe0, 0x04,
                     0x33, 0xdb, 0x08, 0x81, 0xf0, 0x02, 0x00, 0x00);
+        }
+
+        bool SupportsPickupTaken(long vtable)
+        {
+            // OnItemTaken dispatches to the weapon's take handler. Require its
+            // write of true to agree with the field tested by the pickup predicate.
+            long take = Pointer(vtable + 0x570), available = Pointer(vtable + 0x598);
+            if (!IsCode(available) || !IsCode(available + 0x17) || !IsCode(take) || !IsCode(take + 0x40c)) return false;
+            if (!Match((int)(available - Base), 0x80, 0xb9, 0x48, 0x07, 0, 0, 0, 0x75, 0x0c, 0x80, 0xb9, 0x50, 0x07, 0, 0, 0,
+                0x75, 0x03, 0xb0, 1, 0xc3, 0x32, 0xc0, 0xc3)) return false;
+            int handler = (int)(take - Base);
+            if (!Match(handler + 0x3ed, 0xff, 0x90, 0xb8, 0x09, 0, 0, 0x84, 0xc0, 0x74, 0x16,
+                0x49, 0x8d, 0x8e, 0x28, 0x07, 0, 0, 0xc6, 0x44, 0x24, 0x50, 1, 0x48, 0x8d, 0x54, 0x24, 0x50, 0xe8)) return false;
+            long setter = take + 0x40d + BitConverter.ToInt32(Bytes, handler + 0x409);
+            return IsCode(setter) && IsCode(setter + 0x24) &&
+                Match((int)(setter - Base) + 6, 0x0f, 0xb6, 0x41, 0x20, 0x48, 0x8b, 0xf2, 0x44, 0x0f, 0xb6, 0x02, 0x41, 0x3a, 0xc0) &&
+                Match((int)(setter - Base) + 0x21, 0x44, 0x88, 0x41, 0x20);
         }
     }
 
@@ -702,17 +722,20 @@ internal static partial class PlayerPositionReader
             return path;
         }
 
-        bool IsVisiblePickup(long entity)
+        bool? LocalPickupVisibility(long entity)
         {
             const int flags = PickupVisibilityFlagsOffset - PickupVisibilityOffset;
-            return Read(entity + PickupVisibilityOffset, smallBuffer, flags + 1) &&
-                smallBuffer[0] == 1 && (smallBuffer[flags] & PickupVisibleFlag) != 0;
+            if (!profile.PickupVisibilitySupported || !Read(entity + PickupVisibilityOffset, smallBuffer, flags + 1) ||
+                smallBuffer[0] > 1) return null;
+            bool visible = (smallBuffer[flags] & PickupVisibleFlag) != 0;
+            // During Hide/Show the requested and effective flags may disagree.
+            // Keep the weapon even when its local appearance is indeterminate.
+            return visible == (smallBuffer[0] == 1) ? (bool?)visible : null;
         }
 
         WorldDrop ReadWorldDrop(long entity, float[] playerPosition, long region)
         {
-            if (!DynamicReadable(entity, profile.StoreReferenceOffset + 16) || Pointer(entity) != profile.DropVtable ||
-                !IsVisiblePickup(entity)) return null;
+            if (!DynamicReadable(entity, profile.StoreReferenceOffset + 16) || Pointer(entity) != profile.DropVtable) return null;
             // Pickups legitimately scale their world matrix (the live Stultin
             // is 1.3x). Use the already verified Entity world-position getter;
             // a unit-length avatar orientation check would reject real loot.
@@ -735,8 +758,12 @@ internal static partial class PlayerPositionReader
             bool? shiny = profile.ShinyProfile != null && profile.ShinyProfile.TryRead(Read, region, entity, store, ResolveLoadedResource, out value)
                 ? (bool?)value : null;
             if (Pointer(entity + profile.StoreReferenceOffset) != handle || Pointer(handle) != store ||
-                !IsVisiblePickup(entity)) return null;
-            return new WorldDrop { Entity = entity, ItemType = path, Position = position, DistanceSquared = distance, Shiny = shiny };
+                Pointer(store + profile.StoreWeaponOffset) != weapon) return null;
+            bool? taken = null;
+            if (profile.PickupTakenSupported && Read(entity + PickupTakenOffset, smallBuffer, 1) && smallBuffer[0] <= 1)
+                taken = smallBuffer[0] == 1;
+            return new WorldDrop { Entity = entity, ItemType = path, Position = position, DistanceSquared = distance,
+                Shiny = shiny, LocallyVisible = LocalPickupVisibility(entity), PickupTaken = taken };
         }
 
         long ResolveLoadedResource(long type)
@@ -1246,7 +1273,9 @@ internal static partial class PlayerPositionReader
             output.Append("{\"id\":\"").Append(drop.Id).Append("\",\"itemType\":\"").Append(drop.ItemType)
                 .Append("\",\"position\":{\"x\":").Append(Number(drop.Position[0]))
                 .Append(",\"y\":").Append(Number(drop.Position[1])).Append(",\"z\":").Append(Number(drop.Position[2]))
-                .Append("},\"shiny\":").Append(drop.Shiny.HasValue ? (drop.Shiny.Value ? "true" : "false") : "null").Append('}');
+                .Append("},\"shiny\":").Append(drop.Shiny.HasValue ? (drop.Shiny.Value ? "true" : "false") : "null")
+                .Append(",\"locallyVisible\":").Append(drop.LocallyVisible.HasValue ? (drop.LocallyVisible.Value ? "true" : "false") : "null")
+                .Append(",\"pickupTaken\":").Append(drop.PickupTaken.HasValue ? (drop.PickupTaken.Value ? "true" : "false") : "null").Append('}');
         }
         Console.WriteLine(output.Append("]}").ToString());
         Console.Out.Flush();

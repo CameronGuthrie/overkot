@@ -2,8 +2,8 @@
 
 On Windows and experimental Linux Wine/Proton builds, live player tracking can
 also identify loaded ground-weapon pickups.
-The Mini-Map displays a small white dot with the weapon name underneath. A pale
-diamond and sparkle distinguish a weapon whose live pickup data confirms
+The Mini-Map displays a small white dot with the weapon name underneath. A purple
+star and sparkle distinguish a weapon whose live pickup data confirms
 Moonsteel (`Shiny`). Stock craftwork and weapons without Tempers are included.
 Unknown shiny metadata uses the ordinary dot; it is never guessed from the mesh,
 quality, weapon name or number of Tempers.
@@ -13,11 +13,12 @@ layer. It starts enabled. Disabling live player tracking also stops the native
 reader. Unsupported native pickup layouts leave the player tracker running and
 do not manufacture weapon markers.
 
-Markers are temporary observations. Each player's map shows ground weapons
-that their own game client marks visible. This excludes another party member's
-private weapon even when the local client keeps its pickup loaded. The next
-complete observation removes a marker when the pickup disappears or becomes
-hidden.
+Markers are temporary observations. In co-op, a ground weapon can stay loaded
+for another player after you pick it up. When your client reports the pickup
+as taken, its marker and name turn muted blue, even if the model is still
+visible. The same colour covers party drops hidden on your client.
+Moonsteel keeps its star and stops pulsing.
+The next complete observation removes the marker when the weapon despawns.
 Unchanged player updates cannot prolong a weapon observation older than two
 seconds. Leaving an area, changing accounts, losing tracking or changing game
 process sessions clears the set. At most 64 pickups within 80 world units of the
@@ -26,7 +27,7 @@ fresh player position can reach the map.
 Both overworld maps use the existing world-to-map projection. Dungeon views use
 the same currently verified placement and discovery scope as the player arrow;
 they show a pickup only in already revealed space. Weapon positions do not
-expand discovery. Marker dots, shiny symbols and white labels keep their size
+expand discovery. Marker dots, shiny symbols and labels keep their size
 when zooming and follow the map's Elements opacity.
 
 The native helper uses query/read access only, with no game writes or injection.
@@ -48,10 +49,12 @@ Pickup discovery shares the existing bounded region-entity walk, refreshed once
 per second. Particle-count changes do not force that walk on every player sample.
 Scaled pickup models are supported through the verified world-position getter.
 Item identity comes from the pickup's stored weapon resource, not its model name.
-The pickup's native hide and show paths verify the requested visibility and
-effective local visibility fields. Both must indicate visibility for a marker.
-An unrecognised visibility layout disables the weapon layer independently of
-player tracking.
+The reader verifies the game's item-taken handler and pickup availability
+check before reading its taken flag. It verifies the hide and show paths
+separately. A confirmed taken flag or two visibility flags agreeing on hidden
+give a blue marker. An unrecognised layout leaves that signal unknown. With
+neither signal confirmed, the marker keeps its ordinary or Moonsteel appearance.
+These signals describe the pickup on this client and do not identify a collector.
 
 Moonsteel is the generated item's named `mShiny` field. The helper replays its
 seed calculation locally using live scene and player context, after validating

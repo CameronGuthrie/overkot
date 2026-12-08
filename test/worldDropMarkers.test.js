@@ -62,6 +62,22 @@ test('breathing advances through fresh telemetry without moving the weapon label
   f.layer.clear();
 });
 
+test('hidden and visibly taken drops keep their anchor and name in blue until the weapon despawns', () => {
+  const f = fixture();
+  for (const shiny of [false, true]) for (const status of [{ locallyVisible: false }, { locallyVisible: true, pickupTaken: true }]) {
+    f.calls.length = 0;
+    f.layer.update(sample([drop({ ...status, shiny })]));
+    assert.equal(f.draw(), 1);
+    assert.ok(f.calls.some(call => call[0] === 'fill' && call[1] === '#8eb5cd'));
+    assert.ok(f.calls.some(call => call[0] === 'fillText' && call[1] === 'Stultin' && call[4] === '#8eb5cd'));
+    assert.equal(f.calls.some(call => call[0] === 'arc'), !shiny, 'Moonsteel keeps its star');
+    assert.equal(f.redraws, 0, 'Locally hidden Moonsteel is static');
+  }
+  f.layer.update(sample([]));
+  assert.equal(f.draw(), 0);
+  f.layer.clear();
+});
+
 test('animation stops when shiny drops are hidden, offscreen, stale, removed or motion is reduced', () => {
   const f = fixture(), shiny = drop({ shiny: true });
   f.layer.update(sample([shiny])); f.draw(); assert.equal(f.redraws, 1);

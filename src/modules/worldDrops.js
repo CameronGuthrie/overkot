@@ -30,7 +30,9 @@ function normalizeWorldDropsMessage(value, now = Date.now()) {
     const itemType = weaponType(row.itemType);
     if (itemType === undefined) return null;
     const item = { id: row.id, itemType, position: { x: row.position.x, y: row.position.y, z: row.position.z },
-      shiny: typeof row.shiny === 'boolean' ? row.shiny : null };
+      shiny: typeof row.shiny === 'boolean' ? row.shiny : null,
+      locallyVisible: typeof row.locallyVisible === 'boolean' ? row.locallyVisible : null,
+      pickupTaken: typeof row.pickupTaken === 'boolean' ? row.pickupTaken : null };
     const previous = items.get(item.id);
     if (previous && JSON.stringify(previous) !== JSON.stringify(item)) return null;
     items.set(item.id, item);
@@ -68,7 +70,8 @@ function createWorldDropsStore({ now = Date.now, getCatalog = getCollectionCatal
       const item = row.itemType ? weapons.get(itemId(row.itemType)) : null;
       const resolvedName = item ? name(lookup(item.langKey)) || name(lookup(item.itemType))
         || name(lookup(itemId(item.itemType))) || name(item.name) : null;
-      return { id: row.id, name: resolvedName, kind: 'weapon', shiny: row.shiny, position: { ...row.position } };
+      return { id: row.id, name: resolvedName, kind: 'weapon', shiny: row.shiny,
+        locallyVisible: row.locallyVisible, pickupTaken: row.pickupTaken, position: { ...row.position } };
     }) };
   }
   return { receive, read, clear };

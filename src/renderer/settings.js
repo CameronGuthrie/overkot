@@ -22,6 +22,7 @@ let capturedMouse = null;
 let suppressMouseClick = null;
 let shortcutMessage = '';
 const shortcutWarnings = {};
+let unavailableWidgetShortcuts = {};
 const pendingConfig = new Map();
 const sliderTimers = new Map();
 const configSaveWaiters = new Set();
@@ -390,16 +391,54 @@ const mouseShortcutNames = {
   WheelLeft: ['settingsWheelLeft', 'Scroll left'], WheelRight: ['settingsWheelRight', 'Scroll right'],
 };
 
+function createWidgetShortcutRows() {
+  for (const action of window.OverlayShortcuts.actions) {
+    const widget = action.startsWith('widget-') ? action.slice(7) : null;
+    if (widget === 'title-tracker' && !window.i18n?.titleTrackerEnabled) continue;
+    const control = window.OverlayShortcuts.controls[action];
+    const name = control?.slice(1) || (widget === 'market' ? ['marketWidget', 'Avakot Market']
+      : ['appearance.widget.' + widget, window.OverkotAppearance.widgetNames[widget] || widget]);
+    const row = document.createElement('div');
+    row.className = 'option-row hotkey-capture-row';
+    const label = document.createElement('label');
+    label.id = action + '-label';
+    label.htmlFor = action + '-capture';
+    const capture = document.createElement('button');
+    capture.type = 'button'; capture.className = 'settings-button hotkey-capture'; capture.id = label.htmlFor;
+    capture.setAttribute('aria-labelledby', label.id + ' ' + capture.id);
+    capture.setAttribute('aria-describedby', 'overlay-hotkey-hint');
+    const clear = document.createElement('button');
+    clear.type = 'button'; clear.className = 'settings-button'; clear.id = action + '-reset';
+    clear.setAttribute('aria-labelledby', clear.id + ' ' + label.id);
+    clear.dataset.i18n = 'settingsClearHotkey'; clear.textContent = 'Clear';
+    row.append(label, capture, clear);
+    $('#' + (widget ? 'widget' : control[0]) + '-hotkey-rows').append(row);
+    shortcutControls[action] = { id: action, defaultValue: '', name, row, label, clear };
+  }
+}
+
+function shortcutValue(key) {
+  return shortcutControls[key].name ? config.widgetHotkeys?.[key] || '' : config[key] || shortcutControls[key].defaultValue;
+}
+
 function renderOverlayHotkey() {
   const mouseSupported = platformSupport.platform === 'win32';
   $('#single-key-shortcuts-label').textContent = mouseSupported
     ? tr('settingsAllowSingleKeyMouseShortcuts', 'Allow single keys or mouse buttons')
     : tr('settingsAllowSingleKeyShortcuts', 'Allow single-key shortcuts');
-  for (const [key, { id, defaultValue }] of Object.entries(shortcutControls)) {
+  const search = $('#widget-hotkey-search').value?.trim().toLowerCase() || '';
+  for (const [key, { id, name, label, clear, row }] of Object.entries(shortcutControls)) {
     const button = $('#' + id + '-capture');
-    const value = config[key] || defaultValue;
+    const value = shortcutValue(key);
+    if (name) {
+      label.textContent = tr(...name);
+      clear.disabled = !value;
+      row.hidden = key.startsWith('widget-') && !label.textContent.toLowerCase().includes(search);
+    }
     button.textContent = recordingShortcut === key ? tr('settingsHotkeyRecording', 'Press a shortcut…')
+      : !value ? tr('settingsHotkeyUnbound', 'Unbound')
       : value.split('+').map(part => Object.hasOwn(mouseShortcutNames, part) ? tr(...mouseShortcutNames[part]) : part).join(' + ');
+    if (unavailableWidgetShortcuts[key] && recordingShortcut !== key) button.textContent += ' · ' + tr('inventoryUnavailable', 'Unavailable');
     button.setAttribute('aria-pressed', String(recordingShortcut === key));
   }
   const message = shortcutMessage || Object.values(shortcutWarnings).filter(Boolean).join(' ');
@@ -412,6 +451,7 @@ function renderOverlayHotkey() {
     ? tr('settingsHotkeyRecordingHint', 'Press a modifier and a key. Escape cancels.')
     : tr('settingsHotkeyHint', 'Click the shortcut, then press a modifier and a key. Escape cancels.');
   hint.dataset.error = String(!!message);
+  if (activeTab === 'hotkeys') renderStatus();
 }
 
 function stopShortcutCapture() {
@@ -463,19 +503,25 @@ function hotkeyFromEvent(event) {
 }
 
 function changeShortcut(key, hotkey) {
-  const other = key === 'interactionHotkey' ? 'overlayVisibilityHotkey' : 'interactionHotkey';
   const identity = value => window.OverlayShortcuts.shortcutIdentity(value, platformSupport.platform);
-  if (identity(hotkey) === identity(config[other] || shortcutControls[other].defaultValue)) {
-    shortcutMessage = key === 'interactionHotkey'
+  const other = hotkey && Object.keys(shortcutControls).find(candidate => candidate !== key && identity(hotkey) === identity(shortcutValue(candidate)));
+  if (other) {
+    shortcutMessage = key === 'interactionHotkey' && other === 'overlayVisibilityHotkey'
       ? tr('settingsInteractHotkeyConflict', 'This shortcut shows / hides the overlay. Choose a different interact hotkey.')
-      : tr('settingsHotkeyConflict', 'Choose a shortcut different from the interact hotkey.');
+      : other === 'interactionHotkey' ? tr('settingsHotkeyConflict', 'Choose a shortcut different from the interact hotkey.')
+      : tr('settingsAssignedHotkey', 'Already assigned to {action}.').replace('{action}', (shortcutControls[other].label || $('#lbl-overlay-hotkey')).textContent);
     renderOverlayHotkey();
     return false;
   }
   stopShortcutCapture();
   shortcutMessage = '';
   delete shortcutWarnings[key];
-  queueConfig({ [key]: hotkey });
+  if (shortcutControls[key].name) {
+    const widgetHotkeys = { ...config.widgetHotkeys };
+    if (hotkey) widgetHotkeys[key] = hotkey;
+    else delete widgetHotkeys[key];
+    queueConfig({ widgetHotkeys });
+  } else queueConfig({ [key]: hotkey });
   renderOverlayHotkey();
   return true;
 }
@@ -580,11 +626,12 @@ function renderMapColors() {
 
 function renderStatus() {
   $('#settings-status').textContent = loadFailed ? tr('settingsLoadFailed', 'Could not load settings.')
+    : activeTab === 'hotkeys' && shortcutMessage ? shortcutMessage
     : saveFailed ? tr('settingsSaveFailed', 'Could not save this change. Please try again.')
     : !initialized ? tr('settingsLoading', 'Loading settings…')
     : activeTab === 'appearance' ? tr('settingsAppearancePreview', 'Appearance previews live. Use Apply to save; Cancel to restore.')
     : tr('settingsAutoSave', 'Changes save automatically.');
-  $('#settings-status').dataset.error = String(loadFailed || saveFailed);
+  $('#settings-status').dataset.error = String(loadFailed || saveFailed || activeTab === 'hotkeys' && !!shortcutMessage);
   $('#btn-retry-settings').hidden = !loadFailed;
 }
 
@@ -622,6 +669,7 @@ async function loadSettings() {
 function receiveShortcutWarnings(state) {
   shortcutWarnings.interactionHotkey = state?.overlayShortcutWarning || '';
   shortcutWarnings.overlayVisibilityHotkey = state?.visibilityShortcutWarning?.message || state?.visibilityShortcutWarning || '';
+  unavailableWidgetShortcuts = state?.unavailableWidgetShortcuts || {};
   renderOverlayHotkey();
 }
 
@@ -647,7 +695,7 @@ async function saveConfig() {
     } catch {
       saveFailed = true;
       closeAfterSave = false;
-      if (Object.keys(shortcutControls).some(key => changes.has(key)) || changes.has('allowSingleKeyShortcuts')) {
+      if (Object.keys(shortcutControls).some(key => changes.has(key)) || changes.has('widgetHotkeys') || changes.has('allowSingleKeyShortcuts')) {
         shortcutMessage = tr('settingsHotkeyUnavailable', 'Could not save this shortcut. Try a different key or key combination.');
       }
     }
@@ -1000,6 +1048,7 @@ function bindEvents() {
   $('#dock-edge-select').addEventListener('change', () => queueConfig({ dockEdge: $('#dock-edge-select').value }));
   $('#window-close-focus-select').addEventListener('change', () => queueConfig({ windowCloseFocus: $('#window-close-focus-select').value }));
   $('#dock-display-select').addEventListener('change', () => changeOverlayDisplay($('#dock-display-select').value));
+  $('#widget-hotkey-search').addEventListener('input', renderOverlayHotkey);
   for (const [key, { id, defaultValue }] of Object.entries(shortcutControls)) {
     const button = $('#' + id + '-capture');
     button.addEventListener('click', () => startShortcutCapture(key));
@@ -1084,6 +1133,7 @@ function bindEvents() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (window.OverlayShortcuts) createWidgetShortcutRows();
   const selectSection = section => {
     if (section === 'connections' || section === 'moonsteel-alert') setTab(section, true);
   };

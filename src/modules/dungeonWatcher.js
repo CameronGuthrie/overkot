@@ -26,9 +26,15 @@ const UNDERCITY_GENERATORS = new Set(['UnderCityAllTiles', 'UnderCityAlleys', 'U
 const LAYOUT = /(\/SF\/Levels\/Procs\/[^\s]+?)\/([A-Za-z0-9+\-]+)\.lp\b/;
 const GENERATED_LAYOUT = /(?:^|\b(?:Sys|Game)\s+\[Info\]:\s*)(\/SF\/Levels\/Procs\/[^\s]+?)\/([A-Za-z0-9+\-]+)\.lp\s*$/;
 const TRANSITION = /STATS (ENTER|EXIT)_LEVEL\s+(\/SF\/Levels\/\S+)/;
-const STREAM_TRIGGER = /StreamTrigger: (Streaming started|Streaming complete|Destreaming started|Destreaming complete) on level (\/SF\/Levels\/\S+) layer (\d+)\.?\s*$/;
-const CLIENT_STREAM = /ClientImpl::StreamRegion:\s+(\/SF\/Levels\/Procs\/[^\s,]+\.lp),\s+layer=(\d+)\b/;
-const CLIENT_STREAM_START = /\bStartStreamedRegion\((\d+)\)\s*$/;
+const CLIENT_EVENT_PREFIX = /^(?:\s*\d+(?:\.\d+)?\s+)?(?:(?:Sys|Net|Game)\s+\[Info\]:\s*)?(?=StreamTrigger:|ClientImpl::StreamRegion:|StartStreamedRegion\()/;
+const STREAM_TRIGGER = /^StreamTrigger: (Streaming started|Streaming complete|Destreaming started|Destreaming complete) on level (\/SF\/Levels\/\S+) layer (\d+)\.?\s*$/;
+const CLIENT_STREAM = /^ClientImpl::StreamRegion:\s+(\/SF\/Levels\/Procs\/[^\s,]+\.lp),\s+layer=(\d+)\b/;
+const CLIENT_STREAM_START = /^StartStreamedRegion\((\d+)\)\s*$/;
+const MIDRATH_PROC = '/SF/Levels/Procs/MidrathProc';
+// The Midrath base layer is logged as 0 by the trigger, 4294967295 by the
+// region request/completion, and 2047 by StartStreamedRegion.
+const MIDRATH_BASE_LAYERS = new Set(['0', '4294967295', '2047']);
+const clientLayer = layer => MIDRATH_BASE_LAYERS.has(layer) ? '0' : layer;
 const LOGOUT = /MainMenu\.lua: Main menu - LogOut\(\)|QUIT :Logged out of game/;
 const LOGIN_EVENT = /^(?:\s*\d+(?:\.\d+)?\s+)?(?:\w+\s+\[Info\]:\s*)?(?:Logging in as\b|(Logged in)(?=\s|$)(?:\s+[^\r\n]{1,128}?\s+\(([a-f0-9]{24})\))?)/i;
 const levelPathOf = path => {
@@ -117,6 +123,13 @@ class DungeonWatcher {
     try { index = this.getIndex() || index; } catch { /* Cached aliases still work while the feed is unavailable. */ }
     return dungeonSet(path, index);
   }
+  _clientDestination(path) {
+    return path === MIDRATH_PROC ? MIDRATH_PROC : this._classify(path)?.key;
+  }
+  _pendingClientStream(rawLayer) {
+    const pending = this._clientStreams.get(clientLayer(rawLayer));
+    return pending && (pending.rawLayer === rawLayer || pending.path === MIDRATH_PROC) ? pending : null;
+  }
   _setState(state) {
     if (JSON.stringify(this._state) === JSON.stringify(state)) return;
     this._state = state; this._dirty = true;
@@ -171,41 +184,46 @@ class DungeonWatcher {
     this._setState({ status: 'outside', active: false, ...context });
   }
   _processClientStream(line) {
-    // A client can load a dungeon without a Lua entry event. Require a local
-    // stream trigger and the start and completion of its server-supplied region.
-    const trigger = STREAM_TRIGGER.exec(line);
+    // Clients can change areas without a Lua entry event. Only consume native
+    // stream messages; diagnostics can quote a resource or an earlier event.
+    const prefix = CLIENT_EVENT_PREFIX.exec(line);
+    if (!prefix) return;
+    const message = line.slice(prefix[0].length);
+    const trigger = STREAM_TRIGGER.exec(message);
     if (trigger) {
-      const [, action, path, layer] = trigger;
-      const pending = this._clientStreams.get(layer);
+      const [, action, path, rawLayer] = trigger;
+      const level = levelPathOf(path), layer = clientLayer(rawLayer);
+      const pending = this._pendingClientStream(rawLayer);
       if (action === 'Streaming started') {
         this._clientStreams.delete(layer);
-        const info = this._classify(path);
-        if (info) {
-          this._clientStreams.set(layer, { path: levelPathOf(path), key: info.key });
+        const key = this._clientDestination(level);
+        if (key) {
+          this._clientStreams.set(layer, { path: level, key, rawLayer });
           if (this._clientStreams.size > 128) this._clientStreams.delete(this._clientStreams.keys().next().value);
         }
       } else if (action === 'Streaming complete') {
         if (pending?.started && pending.resource === path) {
           this._clientStreams.delete(layer);
-          this._enter(this._classify(path), path);
+          this._selectLevel(path, this._classify(path));
         }
       } else if (pending && (pending.resource === path || (!LAYOUT.test(path) && pending.path === levelPathOf(path)))) {
         this._clientStreams.delete(layer);
       }
       return;
     }
-    const request = CLIENT_STREAM.exec(line);
+    const request = CLIENT_STREAM.exec(message);
     if (request) {
-      const [, resource, layer] = request;
-      const pending = this._clientStreams.get(layer);
-      if (pending && pending.resource !== resource && this._classify(resource)?.key === pending.key) {
+      const [, resource, rawLayer] = request;
+      const level = levelPathOf(resource);
+      const pending = this._pendingClientStream(rawLayer);
+      if (pending && pending.resource !== resource && this._clientDestination(level) === pending.key) {
         pending.resource = resource;
         pending.started = false;
       }
       return;
     }
-    const start = CLIENT_STREAM_START.exec(line);
-    const pending = start && this._clientStreams.get(start[1]);
+    const start = CLIENT_STREAM_START.exec(message);
+    const pending = start && this._pendingClientStream(start[1]);
     if (pending?.resource) pending.started = true;
   }
   _processLine(line) {
@@ -233,7 +251,7 @@ class DungeonWatcher {
     const destroyed = LAYOUT.exec(line);
     if (destroyed && /fully destroyed|Destreaming complete on level/.test(line)) {
       const layer = /\[layer=(\d+)\]/.exec(line)?.[1];
-      if (this._clientStreams.get(layer)?.resource === destroyed[0]) this._clientStreams.delete(layer);
+      if (this._pendingClientStream(layer)?.resource === destroyed[0]) this._clientStreams.delete(clientLayer(layer));
       if (this._fingerprints.get(destroyed[1]) === destroyed[2]) this._fingerprints.delete(destroyed[1]);
       if (this._state.active && this._state.levelPath === destroyed[1] && this._state.layoutCode === destroyed[2]) this._leave();
       return;
@@ -256,7 +274,7 @@ class DungeonWatcher {
         return;
       }
       const layoutCode = LAYOUT.exec(transition[2])?.[2];
-      if (info) {
+      if (info || path === MIDRATH_PROC) {
         const exitingCode = layoutCode || (this._state.levelPath === path && this._state.layoutCode);
         for (const [layer, pending] of this._clientStreams) {
           const matches = exitingCode && pending.resource ? pending.resource === `${path}/${exitingCode}.lp`
@@ -291,6 +309,9 @@ class DungeonWatcher {
     if (location) {
       const set = Object.keys(SETS).find(set => location.toLowerCase().startsWith(set.toLowerCase()));
       if (set && (location !== this._location || !this._state.active)) {
+        for (const [layer, pending] of this._clientStreams) {
+          if (pending.key !== SETS[set].key) this._clientStreams.delete(layer);
+        }
         this._location = location; this._enter({ set, ...SETS[set] }, null, true);
       }
     }

@@ -65,10 +65,10 @@ function drops(f, sampledAt = 10000, items = [droppedStultin()], fields = {}) {
 
 test('a live ground-weapon snapshot publishes a resolved name without leaking native fields', async t => {
   const f = await fixture(t); f.pose();
-  drops(f, 10000, [droppedStultin({ privateAddress: 'discard', quality: 'stock', tempers: [] })]);
+  drops(f, 10000, [droppedStultin({ privateAddress: 'discard', quality: 'stock', tempers: [], locallyVisible: true, pickupTaken: true })]);
   const snapshot = f.tracking.getLocation().worldDrops;
   assert.equal(snapshot.status, 'available'); assert.equal(snapshot.sampledAt, 10000);
-  assert.deepEqual(snapshot.items, [{ id: 'drop-1', name: 'Stultin', kind: 'weapon', shiny: false,
+  assert.deepEqual(snapshot.items, [{ id: 'drop-1', name: 'Stultin', kind: 'weapon', shiny: false, locallyVisible: true, pickupTaken: true,
     position: { x: 102, y: 20, z: -11 } }]);
   assert.deepEqual(f.locations.at(-1).worldDrops, snapshot, 'Drop refresh publishes immediately without waiting for movement');
   drops(f, 10001, [droppedStultin({ id: 'shiny-1', shiny: true })]);

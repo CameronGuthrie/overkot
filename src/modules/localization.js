@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const overlayInteractionMessages = require('../data/overlay-interaction-messages.json');
+const widgetControlMessages = require('../data/widget-control-messages.json');
 
 const LANGS_DIR = path.join(__dirname, '..', '..', 'langs');
 
@@ -31,7 +32,7 @@ function loadAllTranslations() {
     const file = `${code}.json`;
     try {
       const dictionary = JSON.parse(fs.readFileSync(path.join(LANGS_DIR, file), 'utf-8'));
-      translations[code] = { ...dictionary, ...overlayInteractionMessages[code] };
+      translations[code] = { ...dictionary, ...overlayInteractionMessages[code], ...widgetControlMessages[code] };
     } catch (e) {
       console.error('[i18n] Failed to load ' + file + ':', e.message);
     }

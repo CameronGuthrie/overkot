@@ -28,6 +28,7 @@
       <div id="settings-tabs" role="tablist" aria-orientation="vertical">
         <button id="tab-appearance" class="settings-tab" type="button" role="tab" aria-selected="true" aria-controls="panel-appearance" data-tab="appearance"><span class="icon-palette" aria-hidden="true"></span><span data-i18n="settingsAppearance">Appearance</span></button>
         <button id="tab-overlay" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-overlay" tabindex="-1" data-tab="overlay"><span class="icon-eye" aria-hidden="true"></span><span data-i18n="settingsOverlay">Overlay</span></button>
+        <button id="tab-hotkeys" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-hotkeys" tabindex="-1" data-tab="hotkeys"><span class="icon-settings" aria-hidden="true"></span><span data-i18n="settingsHotkeys">Hotkeys</span></button>
         <button id="tab-moonsteel-alert" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-moonsteel-alert" tabindex="-1" data-tab="moonsteel-alert"><span class="moonsteel-alert-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d="m12 2 3 6.3 7 .9-5.1 4.9 1.3 6.9-6.2-3.3-6.2 3.3 1.3-6.9L2 9.2l7-.9Z" fill="currentColor"/></svg></span><span data-i18n="settingsMoonsteel">Moonsteel alert</span></button>
         <button id="tab-widgets" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-widgets" tabindex="-1" data-tab="widgets"><span class="icon-widgets" aria-hidden="true"></span><span data-i18n="widgetsTitle">Widgets</span></button>
         <button id="tab-connections" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-connections" tabindex="-1" data-tab="connections"><span class="icon-link" aria-hidden="true"></span><span data-i18n="settingsConnections">Connections</span></button>
@@ -96,10 +97,28 @@
           <p class="settings-hint" data-i18n="settingsWidgetClickThroughHint">Keep playing through attached and floating widgets. Use the interact hotkey to click widgets or the screen edge bar.</p>
           <label class="settings-check"><input type="checkbox" id="chk-overlay-interaction-persistent" aria-describedby="overlay-interaction-persistent-hint"><span data-i18n="settingsOverlayInteractionPersistent">Keep overlay interactive</span></label>
           <p id="overlay-interaction-persistent-hint" class="settings-hint" data-i18n="settingsOverlayInteractionPersistentHint">The overlay stays interactive until you press the interact hotkey again.</p>
+        </div>
+      </section>
+
+      <section id="panel-hotkeys" class="settings-panel" role="tabpanel" aria-labelledby="tab-hotkeys" tabindex="0" hidden>
+        <header class="settings-panel-header"><h1 data-i18n="settingsHotkeys">Hotkeys</h1><p data-i18n="settingsWidgetHotkeyHint">Widget shortcuts work when the widget is enabled. Map controls use the currently open map.</p></header>
+        <div class="settings-section">
+          <h2 data-i18n="settingsOverlay">Overlay</h2>
           <label class="settings-check"><input type="checkbox" id="chk-allow-single-key-shortcuts" aria-describedby="overlay-hotkey-hint"><span id="single-key-shortcuts-label" data-i18n="settingsAllowSingleKeyShortcuts">Allow single-key shortcuts</span></label>
           <div class="option-row hotkey-capture-row"><label id="lbl-hotkey" for="interaction-hotkey-capture" data-i18n="interactHotkey">Interact hotkey</label><button id="interaction-hotkey-capture" aria-labelledby="lbl-hotkey interaction-hotkey-capture" class="settings-button hotkey-capture" type="button" aria-describedby="overlay-hotkey-hint" aria-pressed="false">Shift + F1</button><button id="interaction-hotkey-reset" class="settings-button" type="button" aria-labelledby="interaction-hotkey-reset lbl-hotkey" data-i18n="settingsHotkeyReset">Reset</button></div>
           <div class="option-row hotkey-capture-row"><label id="lbl-overlay-hotkey" for="overlay-hotkey-capture" data-i18n="settingsOverlayHotkey">Show / hide overlay</label><button id="overlay-hotkey-capture" aria-labelledby="lbl-overlay-hotkey overlay-hotkey-capture" class="settings-button hotkey-capture" type="button" aria-describedby="overlay-hotkey-hint" aria-pressed="false">Shift + F2</button><button id="overlay-hotkey-reset" class="settings-button" type="button" aria-labelledby="overlay-hotkey-reset lbl-overlay-hotkey" data-i18n="settingsHotkeyReset">Reset</button></div>
           <p id="overlay-hotkey-hint" class="settings-hint" role="status" aria-live="polite">Click the shortcut, then press a modifier and a key. Escape cancels.</p>
+        </div>
+        <div class="settings-section" id="minimap-hotkey-rows">
+          <h2 data-i18n="minimapWidget">Mini-map</h2>
+        </div>
+        <div class="settings-section" id="player-hotkey-rows">
+          <h2 data-i18n="playerWidget">Player</h2>
+        </div>
+        <div class="settings-section" id="widget-hotkey-rows">
+          <h2 data-i18n="settingsToggleWidgets">Show or hide widgets</h2>
+          <label class="path-label" for="widget-hotkey-search" data-i18n="widgetsSearch">Search widgets</label>
+          <input class="settings-input" type="search" id="widget-hotkey-search">
         </div>
       </section>
 
@@ -185,8 +204,9 @@
           <label class="settings-check"><input type="checkbox" id="chk-dungeon-progressive-reveal" aria-describedby="dungeon-progressive-reveal-hint"><span data-i18n="dungeonMapProgressiveReveal">Reveal dungeon as you explore</span></label>
           <p id="dungeon-progressive-reveal-hint" class="settings-hint" data-i18n="dungeonMapProgressiveRevealHint">Turn this off to show the whole dungeon when its layout is available. Applies to the Mini-Map and expanded dungeon map.</p>
           <label class="settings-check"><input type="checkbox" id="chk-dungeon-see-through"><span data-i18n="dungeonMapSeeThrough">Use a see-through dungeon map</span></label>
-          <label class="settings-check"><input type="checkbox" id="chk-world-drops" aria-describedby="world-drops-hint"><span data-i18n="settingsNearbyWeapons">Show nearby dropped weapons</span></label>
+          <label class="settings-check"><input type="checkbox" id="chk-world-drops" aria-describedby="world-drops-hint world-drops-hidden-hint"><span data-i18n="settingsNearbyWeapons">Show nearby dropped weapons</span></label>
           <p id="world-drops-hint" class="settings-hint" data-i18n="settingsNearbyWeaponsHint">A dot and weapon name mark live ground drops. A sparkle marks confirmed Moonsteel weapons. Requires live player tracking on Windows or Linux.</p>
+          <p id="world-drops-hidden-hint" class="settings-hint" data-i18n="settingsHiddenWeaponHint">Muted blue marks weapons your game considers picked up or hides from you.</p>
           <div class="option-row slider-row"><label for="slider-dungeon-opacity" data-i18n="dungeonMapOpacity">Dungeon background opacity</label><input type="range" id="slider-dungeon-opacity" min="0" max="100" step="1" value="45"><output id="dungeon-opacity-value" for="slider-dungeon-opacity">45%</output></div>
         </div>
         <div class="settings-section">

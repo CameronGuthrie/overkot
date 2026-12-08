@@ -18,7 +18,7 @@ window.focusReminder.onState(state => {
   detail.hidden = persistent || !state.warning;
   if (!detail.hidden) {
     message.textContent = labels.focusUnavailable || 'Your focus shortcut is unavailable.';
-    detail.textContent = labels.focusTrayHint || 'Open Overkot from the tray, then choose another shortcut in Settings → Overlay.';
+    detail.textContent = labels.focusTrayHint || 'Open Overkot from the tray, then choose another shortcut in Settings → Hotkeys.';
   } else {
     const translated = persistent ? labels.overlayInteractionReminder : labels.tourAppFocusBody;
     const instruction = translated?.includes('{shortcut}') ? translated : persistent ? interactionInstruction : focusInstruction;

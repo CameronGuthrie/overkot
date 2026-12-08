@@ -6,6 +6,19 @@ const path = require('node:path');
 const { verifyRuntimeLocales } = require('../scripts/verify-runtime-locales');
 const { copyInterfaceLanguages } = require('../scripts/build');
 
+test('widget control labels and shortcut placeholders are available in every interface language', () => {
+  const { LANGUAGES, getTranslations } = require('../src/modules/localization');
+  const messages = require('../src/data/widget-control-messages.json');
+  const keys = Object.keys(messages.en).sort();
+  for (const { code } of LANGUAGES) {
+    assert.deepEqual(Object.keys(messages[code]).sort(), keys, code);
+    const dictionary = getTranslations(code);
+    for (const key of keys) assert.equal(dictionary[key], messages[code][key], code + ' ' + key);
+    assert.match(dictionary.settingsAssignedHotkey, /\{action\}/);
+    assert.match(dictionary.tourAppVisibilityBody, /\{shortcut\}/);
+  }
+});
+
 test('the desktop build stages the dictionaries and flags named in the pinned translation repository', t => {
   const source = path.join(__dirname, '../langs');
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'overkot-interface-'));

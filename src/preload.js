@@ -314,6 +314,11 @@ contextBridge.exposeInMainWorld('api', {
 
   // Map window (expanded mini-map)
   openMapWindow: () => ipcRenderer.send('open-map-window'),
+  onWidgetShortcut: callback => {
+    const listener = (_event, action) => callback(action);
+    ipcRenderer.on('widget-shortcut', listener);
+    return () => ipcRenderer.removeListener('widget-shortcut', listener);
+  },
   openDungeonOverlay: () => ipcRenderer.send('open-dungeon-overlay'),
   closeDungeonOverlay: () => ipcRenderer.send('close-dungeon-overlay'),
   exitDungeonOverlayInteraction: () => ipcRenderer.send('exit-dungeon-overlay-interaction'),

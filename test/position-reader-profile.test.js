@@ -37,6 +37,9 @@ internal static class ProfileChecks {
   };
   public int RequestedVisibility { get { return Code+0x2100; } }
   public int EffectiveVisibility { get { return Code+0x2300; } }
+  public int TakeHandler { get { return Code+0x3000; } }
+  public int Availability { get { return Code+0x3600; } }
+  public int TakenSetter { get { return Code+0x3700; } }
   public Image(int seed) {
    Base = seed % 2 == 0 ? 0x140000000L : 0x7ff712340000L;
    Code = seed % 2 == 0 ? 0x1000 : 0xa000;
@@ -97,6 +100,13 @@ internal static class ProfileChecks {
    Put(Bytes,RequestedVisibility+0xa5,0x0f,0xb6,0x83,0xf0,0x02,0,0,0xc0,0xe8,0x04,0x24,0x01,0x3a,0x01);
    Put(Bytes,RequestedVisibility+0xd2,0x48,0xff,0xa0,0xd8,0x02,0,0);
    Put(Bytes,EffectiveVisibility+0x15,0x80,0xa1,0xf0,0x02,0,0,0xef,0x0f,0xb6,0xc2,0xc0,0xe0,0x04,0x33,0xdb,0x08,0x81,0xf0,0x02,0,0);
+   I64(Bytes,Vtables[drop]+0x570,Base+TakeHandler);
+   I64(Bytes,Vtables[drop]+0x598,Base+Availability);
+   Put(Bytes,Availability,0x80,0xb9,0x48,0x07,0,0,0,0x75,0x0c,0x80,0xb9,0x50,0x07,0,0,0,0x75,3,0xb0,1,0xc3,0x32,0xc0,0xc3);
+   Put(Bytes,TakeHandler+0x3ed,0xff,0x90,0xb8,0x09,0,0,0x84,0xc0,0x74,0x16,0x49,0x8d,0x8e,0x28,0x07,0,0,0xc6,0x44,0x24,0x50,1,0x48,0x8d,0x54,0x24,0x50,0xe8);
+   I32(Bytes,TakeHandler+0x409,TakenSetter-TakeHandler-0x40d);
+   Put(Bytes,TakenSetter+6,0x0f,0xb6,0x41,0x20,0x48,0x8b,0xf2,0x44,0x0f,0xb6,0x02,0x41,0x3a,0xc0);
+   Put(Bytes,TakenSetter+0x21,0x44,0x88,0x41,0x20);
    int generator=Code+0x2500, name=Code+0x2800, intern=Code+0x2900;
    I64(Bytes,Vtables[drop]+0x5b0,Base+generator);
    Put(Bytes,generator,0x48,0x8b,0x81,0x60,0x09,0,0,0x48,0x8b,0x10,0x48,0x85,0xd2,0x0f,0x84,0,0,0,0,0x48,0x8b,0x52,0x28);
@@ -183,13 +193,21 @@ internal static class ProfileChecks {
   Action<Action<Image>,bool,string> verify=delegate(Action<Image> change,bool supported,string name) {
    var image=new Image(1);image.AddDropProfile();change(image);
    Require(Resolve(image.Profile),"player profile survives: "+name);
-   Require((bool)Type.GetField("DropsSupported").GetValue(image.Profile)==supported,name);
+   Require((bool)Type.GetField("DropsSupported").GetValue(image.Profile),"weapon detection survives: "+name);
+   Require((bool)Type.GetField("PickupVisibilitySupported").GetValue(image.Profile)==supported,name);
+   Require((bool)Type.GetField("PickupTakenSupported").GetValue(image.Profile),"independent taken field: "+name);
   };
   verify(i=>{},true,"paired pickup visibility writes");
   verify(i=>i.Bytes[i.RequestedVisibility+0x43]=0xea,false,"requested visibility field moved");
   verify(i=>i.Bytes[i.RequestedVisibility+0xd5]=0xe0,false,"requested setter calls the wrong local slot");
   verify(i=>i.Bytes[i.EffectiveVisibility+0x21]=0x05,false,"effective visibility bit changed");
   verify(i=>I64(i.Bytes,i.Vtables[6]+0x2d8,i.Base+i.Data),false,"effective setter is outside code");
+  foreach(Action<Image> mutation in new Action<Image>[] {
+   i=>i.Bytes[i.Availability+2]=0x49, i=>i.Bytes[i.TakeHandler+0x3fa]=0x29, i=>i.Bytes[i.TakenSetter+0x24]=0x21 }) {
+   var image=new Image(0);image.AddDropProfile();mutation(image);
+   Require(Resolve(image.Profile)&&(bool)Type.GetField("DropsSupported").GetValue(image.Profile),"weapon survives unknown taken flag");
+   Require(!(bool)Type.GetField("PickupTakenSupported").GetValue(image.Profile),"taken writer and availability getter must agree");
+  }
  }
  static int Main(string[] args) {
   try {
@@ -214,7 +232,7 @@ for (const [mode, description] of [
   ['headers', 'rejects malformed, overlapping, ambiguous and incompatible PE images'],
   ['evidence', 'rejects conflicting registrations, changed ancestry, layouts and vtable evidence'],
   ['boundary', 'rejects truncated factory thunks without reading beyond the code section'],
-  ['drops', 'keeps player tracking available when pickup visibility evidence changes'],
+  ['drops', 'keeps player and weapon tracking available when pickup visibility evidence changes'],
 ]) {
   test(`native profile ${description}`, { skip: process.platform !== 'win32' }, () => {
     const result = spawnSync(executable, [mode], { encoding: 'utf8', windowsHide: true, timeout: 10000 });

@@ -595,6 +595,11 @@ container.addEventListener('wheel', (e) => {
 
 // ── Button controls ──────────────────────────────────────────
 
+window.api.onWidgetShortcut?.(action => {
+  const controls = { 'minimap-zoom-in': 'zoom-in-btn', 'minimap-zoom-out': 'zoom-out-btn', 'minimap-center': 'center-player-btn' };
+  if (controls[action]) document.getElementById(controls[action])?.click();
+});
+
 document.getElementById('zoom-in-btn').addEventListener('click', () => {
   zoomAt(1.5, container.clientWidth / 2, container.clientHeight / 2);
 });

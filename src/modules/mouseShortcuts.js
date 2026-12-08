@@ -35,12 +35,12 @@ function createMouseShortcuts({ onPress, onCapture, onError, platform = process.
     previous?.kill();
   }
 
-  function setState({ interactionHotkey, overlayVisibilityHotkey, capture = false, gamePid, settingsHwnd }) {
+  function setState({ interactionHotkey, overlayVisibilityHotkey, widgetHotkeys = [], capture = false, gamePid, settingsHwnd }) {
     const interact = mouseBinding.test(interactionHotkey) ? interactionHotkey : '';
-    const visibility = mouseBinding.test(overlayVisibilityHotkey) ? overlayVisibilityHotkey : '';
-    if (!capture && !interact && !visibility) { stop(); return true; }
+    const otherBindings = [overlayVisibilityHotkey, ...widgetHotkeys].filter(key => mouseBinding.test(key)).join(',');
+    if (!capture && !interact && !otherBindings) { stop(); return true; }
     if (platform !== 'win32') return false;
-    const state = [interact, visibility, capture ? 1 : 0,
+    const state = [interact, otherBindings, capture ? 1 : 0,
       Number.isSafeInteger(gamePid) && gamePid > 0 ? gamePid : 0,
       /^[0-9]{1,18}$/.test(String(settingsHwnd)) ? settingsHwnd : 0].join('|');
     if (state === sent) return true;

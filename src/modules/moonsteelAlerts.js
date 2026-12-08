@@ -37,7 +37,7 @@ function createMoonsteelAlerts({ getSettings = () => Settings.DEFAULTS, onAlert 
     lastDropTime = drops.sampledAt;
     const items = [];
     for (const item of drops.items) {
-      if (!record(item) || item.kind !== 'weapon' || item.shiny !== true || !token(item.id, 96)
+      if (!record(item) || item.kind !== 'weapon' || item.shiny !== true || item.pickupTaken === true || item.locallyVisible === false || !token(item.id, 96)
         || !position(item.position) || seen.has(item.id) || seen.size >= MAX_SEEN_DROPS
         || Math.hypot(item.position.x - location.position.x, item.position.y - location.position.y,
           item.position.z - location.position.z) > NEARBY_RADIUS) continue;

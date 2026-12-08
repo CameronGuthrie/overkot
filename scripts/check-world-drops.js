@@ -141,7 +141,13 @@ app.whenReady().then(async () => {
     await pause(100);
     assert.equal(await view.win.webContents.executeJavaScript('window.__shinyFrames'), hiddenFrames, mode + ' hidden drops stop animating');
     configure({ showWorldDrops: true }); emit(items, view.dungeon); await until(async () => (await names(view)).length === 2, mode + ' restores drops');
-    emit([], view.dungeon); await until(async () => (await names(view)).length === 0, mode + ' removes picked-up items');
+    emit([{ ...items[0], locallyVisible: false }, { ...items[1], locallyVisible: true, pickupTaken: true }], view.dungeon);
+    await until(async () => (await names(view)).filter(label => label.color === '#8eb5cd').length === 2,
+      mode + ' marks both locally hidden and still-visible taken weapons in the pickup colour');
+    const retained = await trace(view);
+    assert.ok(retained.shapes.some(shape => shape.color === '#8eb5cd' && shape.path.length === 11),
+      mode + ' retains the Moonsteel star after local pickup');
+    emit([], view.dungeon); await until(async () => (await names(view)).length === 0, mode + ' removes despawned items');
     emit(items, view.dungeon); await until(async () => (await names(view)).length === 2, mode + ' fresh fixture for expiry');
     await until(async () => (await names(view)).length === 0, mode + ' expires stale dropped-item and player samples');
     emit(items, view.dungeon); await until(async () => (await names(view)).length === 2, mode + ' fresh fixture for opacity');
@@ -149,7 +155,7 @@ app.whenReady().then(async () => {
     await until(() => view.win.webContents.executeJavaScript(`getComputedStyle(document.querySelector(${JSON.stringify(view.selector)})).opacity==='0'`), mode + ' uses the shared Elements channel');
     configure({ appearance: { ...config.appearance, global: { ...config.appearance.global, elementOpacity: 100 } } });
     emit([], view.dungeon, { trackingSession: 'new-isolated-session' }); await until(async () => (await names(view)).length === 0, mode + ' clears a new session');
-    results.push({ mode, whiteNames: 1, purpleNames: 1, normalDotRadius: 3, shinyStar: true, breathing: true, hiddenAnimationStopped: true, pickup: true, expiry: true, settings: true, opacity: true, verifiedDiscovery: view.dungeon });
+    results.push({ mode, whiteNames: 1, purpleNames: 1, normalDotRadius: 3, shinyStar: true, breathing: true, hiddenAnimationStopped: true, locallyHidden: true, visibleButTaken: true, despawn: true, expiry: true, settings: true, opacity: true, verifiedDiscovery: view.dungeon });
     view.win.destroy();
   }
   assert.deepEqual(errors, []);

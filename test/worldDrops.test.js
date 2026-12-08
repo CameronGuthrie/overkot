@@ -7,7 +7,7 @@ const { MAX_WORLD_DROPS, WORLD_DROP_TTL_MS, normalizeWorldDropsMessage, createWo
 const now = 10000;
 const type = '/SF/Weapons/Melee/OneHand/MockeryStultion/MockeryStultionMeleeWeapon';
 const langKey = '/SF/Language/Weapons/MockeryStultionMeleeWeaponName';
-const drop = fields => ({ id: 'opaque-drop-a', itemType: type, position: { x: 1, y: 2, z: 3 }, shiny: null, ...fields });
+const drop = fields => ({ id: 'opaque-drop-a', itemType: type, position: { x: 1, y: 2, z: 3 }, shiny: null, locallyVisible: null, pickupTaken: null, ...fields });
 const frame = fields => ({ type: 'world-drops', source: 'memory', timestamp: now, status: 'available', items: [drop()], ...fields });
 const message = fields => ({ ...normalizeWorldDropsMessage(frame(), now), trackingSession: 'verified-session-a', ...fields });
 const catalog = { items: [{ category: 'Weapon', itemType: type, name: 'Stultin', langKey }] };
@@ -25,6 +25,11 @@ test('native drop frames strip private metadata and keep unknown quality and shi
   assert.deepEqual(parsed, { type: 'world-drops', source: 'memory', status: 'available', sampledAt: now, items: [drop()] });
   assert.equal(JSON.stringify(parsed).includes('private'), false);
   for (const shiny of [true, false]) assert.equal(normalizeWorldDropsMessage(frame({ items: [drop({ shiny })] }), now).items[0].shiny, shiny);
+  for (const value of [false, true, null, undefined, 'false']) {
+    const parsed = normalizeWorldDropsMessage(frame({ items: [drop({ locallyVisible: value, pickupTaken: value })] }), now);
+    assert.equal(parsed.items[0].locallyVisible, typeof value === 'boolean' ? value : null);
+    assert.equal(parsed.items[0].pickupTaken, typeof value === 'boolean' ? value : null);
+  }
   assert.equal(normalizeWorldDropsMessage(frame({ items: [drop({ itemType: null })] }), now).items[0].itemType, null);
 });
 
@@ -46,7 +51,7 @@ test('catalogue-confirmed weapon identity resolves localization, then English, w
   const { store } = setup({ getNames: () => names });
   assert.equal(store.receive(message()), true);
   assert.deepEqual(store.read('verified-session-a'), { status: 'available', sampledAt: now,
-    items: [{ id: 'opaque-drop-a', name: 'Localized Stultin', kind: 'weapon', shiny: null, position: { x: 1, y: 2, z: 3 } }] });
+    items: [{ id: 'opaque-drop-a', name: 'Localized Stultin', kind: 'weapon', shiny: null, locallyVisible: null, pickupTaken: null, position: { x: 1, y: 2, z: 3 } }] });
   names = { [type]: 'Canonical name' }; assert.equal(store.read('verified-session-a').items[0].name, 'Canonical name');
   names = new Map([[langKey, 'Map name']]); assert.equal(store.read('verified-session-a').items[0].name, 'Map name');
   for (const invalid of ['', '<b>Stultin</b>', 'bad\u202ename', 'x'.repeat(121), '/SF/Weapons/NotALabel']) {
@@ -55,7 +60,7 @@ test('catalogue-confirmed weapon identity resolves localization, then English, w
   }
   names = {}; assert.equal(store.read('verified-session-a').items[0].name, 'Stultin');
   const result = store.read('verified-session-a');
-  assert.deepEqual(Object.keys(result.items[0]).sort(), ['id', 'kind', 'name', 'position', 'shiny']);
+  assert.deepEqual(Object.keys(result.items[0]).sort(), ['id', 'kind', 'locallyVisible', 'name', 'pickupTaken', 'position', 'shiny']);
   result.items[0].position.x = 999;
   assert.equal(store.read('verified-session-a').items[0].position.x, 1, 'callers cannot modify retained positions');
 });

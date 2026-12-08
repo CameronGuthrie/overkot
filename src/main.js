@@ -712,6 +712,8 @@ let registeredShortcut = null;
 let overlayShortcutWarning = '';
 let registeredVisibilityShortcut = null;
 let visibilityShortcutWarning = '';
+let registeredWidgetShortcuts = {};
+let unavailableWidgetShortcuts = {};
 let shortcutCapture = false;
 let overlayHiddenByUser = false;
 let layoutEditing = false;
@@ -750,6 +752,7 @@ app.on('will-quit', () => {
   gameDataAccess.dispose();
   releaseKeyboardShortcut(registeredShortcut);
   releaseKeyboardShortcut(registeredVisibilityShortcut);
+  Object.values(registeredWidgetShortcuts).forEach(releaseKeyboardShortcut);
   mouseShortcuts.stop();
   layoutKeyMonitor?.stop();
   clearInterval(dockPollTimer);
@@ -839,6 +842,10 @@ function dispatchOverlayShortcut(hotkey, requestFocus) {
     // Keep the target clickable while Windows processes this specific request.
     if (target && requestFocus?.(nativeWindowId(target))) mouseFocusGraceUntil = Date.now() + 1400;
     scheduleAppTutorial();
+  } else {
+    const action = Object.keys(registeredWidgetShortcuts).find(key =>
+      OverlayShortcuts.shortcutIdentity(registeredWidgetShortcuts[key]) === id);
+    if (action) runWidgetShortcut(action);
   }
 }
 
@@ -848,7 +855,7 @@ function releaseKeyboardShortcut(hotkey) {
 
 function publishShortcutWarnings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) {
-    settingsWindow.webContents.send('state-update', { overlayShortcutWarning, visibilityShortcutWarning });
+    settingsWindow.webContents.send('state-update', { overlayShortcutWarning, visibilityShortcutWarning, unavailableWidgetShortcuts });
   }
   pushStateToRenderer();
 }
@@ -858,11 +865,13 @@ function nativeWindowId(win) {
   return (handle.length >= 8 ? handle.readBigUInt64LE() : handle.readUInt32LE()).toString();
 }
 
-function syncMouseShortcuts(interactionHotkey, overlayVisibilityHotkey, allowSingle = config.get('allowSingleKeyShortcuts', false)) {
+function syncMouseShortcuts(interactionHotkey, overlayVisibilityHotkey, allowSingle = config.get('allowSingleKeyShortcuts', false),
+    widgetShortcuts = registeredWidgetShortcuts) {
   const settingsHwnd = platformSupport.platform === 'win32' && settingsWindow && !settingsWindow.isDestroyed()
     ? nativeWindowId(settingsWindow) : '0';
   return mouseShortcuts.setState({ interactionHotkey: OverlayShortcuts.nativeMouseBinding(interactionHotkey),
     overlayVisibilityHotkey: OverlayShortcuts.nativeMouseBinding(overlayVisibilityHotkey), gamePid: playerTracking.pid || 0,
+    widgetHotkeys: Object.values(widgetShortcuts).map(key => OverlayShortcuts.nativeMouseBinding(key)).filter(Boolean),
     settingsHwnd, capture: platformSupport.platform === 'win32' && shortcutCapture && allowSingle });
 }
 
@@ -890,28 +899,42 @@ function handleMouseShortcutError(error) {
     if (OverlayShortcuts.isMouseShortcut(registeredVisibilityShortcut)) registeredVisibilityShortcut = null;
     visibilityShortcutWarning = 'Mouse shortcuts are unavailable. Choose a keyboard shortcut.';
   }
+  for (const [action, key] of Object.entries(registeredWidgetShortcuts)) {
+    if (!OverlayShortcuts.isMouseShortcut(key)) continue;
+    delete registeredWidgetShortcuts[action];
+    unavailableWidgetShortcuts[action] = key;
+  }
   pushDockState();
   publishShortcutWarnings();
 }
 
 function saveShortcutBindings(patch) {
-  const previous = { interactionHotkey: registeredShortcut, overlayVisibilityHotkey: registeredVisibilityShortcut };
-  const next = { ...previous };
-  const existing = new Map(Object.values(previous).filter(Boolean).map(key => [OverlayShortcuts.shortcutIdentity(key), key]));
+  const next = { ...(patch.widgetHotkeys ?? registeredWidgetShortcuts),
+    interactionHotkey: patch.interactionHotkey ?? registeredShortcut,
+    overlayVisibilityHotkey: patch.overlayVisibilityHotkey ?? registeredVisibilityShortcut };
+  if (!TITLE_TRACKER_ENABLED) delete next['widget-title-tracker'];
+  // An unavailable binding from startup must not block an unrelated edit.
+  for (const [action, hotkey] of Object.entries(unavailableWidgetShortcuts)) {
+    if (next[action] === hotkey) delete next[action];
+  }
+  const previous = [registeredShortcut, registeredVisibilityShortcut, ...Object.values(registeredWidgetShortcuts)];
+  const existing = new Map(previous.filter(Boolean).map(key => [OverlayShortcuts.shortcutIdentity(key), key]));
   const acquired = [];
   let saved = false, mouseUpdated = false;
+  let nextWidgetShortcuts;
   try {
-    for (const key of OverlayShortcuts.bindings) {
-      if (!Object.hasOwn(patch, key)) continue;
-      const hotkey = patch[key], held = existing.get(OverlayShortcuts.shortcutIdentity(hotkey));
+    for (const [key, hotkey] of Object.entries(next)) {
+      if (!hotkey) continue;
+      const held = existing.get(OverlayShortcuts.shortcutIdentity(hotkey));
       if (!held && !OverlayShortcuts.isMouseShortcut(hotkey)) {
         if (!bindOverlayAccelerator(hotkey)) return false;
         acquired.push(hotkey);
       }
       next[key] = held || hotkey;
     }
+    nextWidgetShortcuts = Object.fromEntries(Object.entries(next).filter(([key]) => !OverlayShortcuts.bindings.includes(key)));
     mouseUpdated = syncMouseShortcuts(next.interactionHotkey, next.overlayVisibilityHotkey,
-      patch.allowSingleKeyShortcuts ?? config.get('allowSingleKeyShortcuts', false));
+      patch.allowSingleKeyShortcuts ?? config.get('allowSingleKeyShortcuts', false), nextWidgetShortcuts);
     if (!mouseUpdated) return false;
     saved = config.setMany(patch) !== false;
   } catch (error) {
@@ -919,15 +942,26 @@ function saveShortcutBindings(patch) {
   } finally {
     if (!saved) {
       for (const hotkey of acquired) releaseKeyboardShortcut(hotkey);
-      if (mouseUpdated) syncMouseShortcuts(previous.interactionHotkey, previous.overlayVisibilityHotkey);
+      if (mouseUpdated) syncMouseShortcuts(registeredShortcut, registeredVisibilityShortcut);
     }
   }
   if (!saved) return false;
+  if (shortcutCapture) {
+    // A queued Settings save can finish after the next recording begins. The
+    // OS must release these keys again so that the recorder receives them.
+    acquired.forEach(releaseKeyboardShortcut);
+    syncMouseShortcuts(null, null);
+    return true;
+  }
 
   // Keep the old accelerators available until both registration and persistence
   // succeed. A pair of shortcuts can even swap actions without releasing either.
   registeredShortcut = next.interactionHotkey;
   registeredVisibilityShortcut = next.overlayVisibilityHotkey;
+  registeredWidgetShortcuts = nextWidgetShortcuts;
+  for (const action of Object.keys(unavailableWidgetShortcuts)) {
+    if (patch.widgetHotkeys && (!patch.widgetHotkeys[action] || registeredWidgetShortcuts[action])) delete unavailableWidgetShortcuts[action];
+  }
   for (const hotkey of existing.values()) {
     if (!Object.values(next).includes(hotkey)) releaseKeyboardShortcut(hotkey);
   }
@@ -1034,7 +1068,8 @@ function applyOverlayMousePolicy() {
   }
   for (const win of [settingsWindow, tutorialWindow, changelogWindow, widgetsWindow, groupFinderWindow,
     marketWindow, dailyBriefWindow, wikiWindow, mapWindow, calendarSettingsWindow]) {
-    if (win && !win.isDestroyed()) applyWindowMousePolicy(win, gameInputLocked);
+    if (win && !win.isDestroyed()) applyWindowMousePolicy(win, gameInputLocked
+      || (win === mapWindow && win._openedPassively === true && !!registeredShortcut && ignoreLauncher));
   }
   syncUpdateWindowPolicy(gameInputLocked);
   mainWindow?._interactionReminder?.refresh();
@@ -1314,6 +1349,7 @@ app.whenReady().then(async () => {
 
   registerOverlayShortcut();
   registerVisibilityShortcut();
+  registerWidgetShortcuts();
   startDockRuntime();
   startBackgroundLoop();
   if (showOverlayOnStartup) showOverlayFromTray();
@@ -2231,6 +2267,35 @@ function toggleDockWidget(id) {
   return true;
 }
 
+function runWidgetShortcut(action) {
+  if (!mainWindow || mainWindow.isDestroyed() || overlayHiddenByUser || gameHiddenActive) return;
+  if (action.startsWith('widget-')) {
+    const id = action.slice('widget-'.length);
+    if (config.get('widgetVisibility', {})[id] !== true) return;
+    if (id === 'market') {
+      if (marketWindow && !marketWindow.isDestroyed() && marketWindow.isVisible() && !marketWindow.isMinimized()) marketWindow.close();
+      else createMarketWindow();
+    } else {
+      if (id === 'minimap' && config.get('widgetOpen', {}).minimap) closeWithoutChangingFocus(mapWindow);
+      toggleDockWidget(id);
+    }
+    return;
+  }
+  const [widget] = OverlayShortcuts.controls[action];
+  if (config.get('widgetVisibility', {})[widget] !== true) return;
+  const expanded = widget === 'minimap' && [dungeonOverlayWindow, mapWindow].find(win => win && !win.isDestroyed() && !win.isMinimized());
+  const target = expanded || widgetWindows.get(widget);
+  if (action === 'minimap-size') {
+    if (expanded) closeWithoutChangingFocus(expanded);
+    else if (target && !target.isDestroyed() && target.isVisible()) {
+      if (config.get('dungeonMapAutoSwitch', true) && dungeonWatcher?.getState().active) createDungeonOverlay(false);
+      else createMapWindow(false);
+    }
+    return;
+  }
+  if (target && !target.isDestroyed() && target.isVisible()) target.webContents.send('widget-shortcut', action);
+}
+
 ipcMain.handle('dock-toggle-widget', (event, id) => {
   if (BrowserWindow.fromWebContents(event.sender) !== mainWindow) return false;
   return toggleDockWidget(id);
@@ -2464,12 +2529,28 @@ function registerVisibilityShortcut() {
   publishShortcutWarnings();
 }
 
+function registerWidgetShortcuts() {
+  unavailableWidgetShortcuts = {};
+  for (const [action, hotkey] of Object.entries(config.get('widgetHotkeys', {}))) {
+    if (registeredWidgetShortcuts[action] || (action === 'widget-title-tracker' && !TITLE_TRACKER_ENABLED)) continue;
+    try {
+      if (OverlayShortcuts.isMouseShortcut(hotkey) || bindOverlayAccelerator(hotkey)) {
+        registeredWidgetShortcuts[action] = hotkey;
+        continue;
+      }
+    } catch (error) { log('HOTKEY', error.message); }
+    unavailableWidgetShortcuts[action] = hotkey;
+  }
+  if (!syncMouseShortcuts(registeredShortcut, registeredVisibilityShortcut)) handleMouseShortcutError(new Error('Mouse shortcuts could not start.'));
+  publishShortcutWarnings();
+}
+
 function endShortcutCapture() {
   if (!shortcutCapture) return;
   shortcutCapture = false;
   if (!registeredShortcut) registerOverlayShortcut();
   if (!registeredVisibilityShortcut) registerVisibilityShortcut();
-  syncMouseShortcuts(registeredShortcut, registeredVisibilityShortcut);
+  registerWidgetShortcuts();
 }
 
 ipcMain.on('shortcut-capture', (event, active) => {
@@ -2479,6 +2560,8 @@ ipcMain.on('shortcut-capture', (event, active) => {
   setLayoutEditing(false);
   releaseKeyboardShortcut(registeredShortcut);
   releaseKeyboardShortcut(registeredVisibilityShortcut);
+  Object.values(registeredWidgetShortcuts).forEach(releaseKeyboardShortcut);
+  registeredWidgetShortcuts = {};
   registeredShortcut = registeredVisibilityShortcut = null;
   mainWindow?._interactionReminder?.refresh();
   if (!syncMouseShortcuts(null, null)) handleMouseShortcutError(new Error('Mouse shortcut capture could not start.'));
@@ -2768,18 +2851,20 @@ async function exitDungeonOverlayInteraction() {
   }
 }
 
-function createDungeonOverlay() {
+function createDungeonOverlay(requestInteraction = true) {
   if (overlayHiddenByUser || !dungeonWatcher?.getState().active) return;
   if (dungeonOverlayWindow && !dungeonOverlayWindow.isDestroyed()) {
-    if (!overlayInteractive) toggleOverlayInteraction();
-    dungeonOverlayWindow.show();
-    dungeonOverlayWindow.focus();
+    if (requestInteraction) {
+      if (!overlayInteractive) toggleOverlayInteraction();
+      dungeonOverlayWindow.show();
+      dungeonOverlayWindow.focus();
+    } else dungeonOverlayWindow.showInactive();
     refreshOverlayWindowStack();
     return;
   }
-  const activatedInteraction = !overlayInteractive;
+  const activatedInteraction = requestInteraction && !overlayInteractive;
   setLayoutEditing(false);
-  if (!overlayInteractive) toggleOverlayInteraction();
+  if (activatedInteraction) toggleOverlayInteraction();
   const display = dockDisplay();
   const win = new BrowserWindow({ ...display.bounds, frame: false, transparent: true,
     ...(platformSupport.platform === 'linux' ? { type: 'dock' } : {}),
@@ -2801,8 +2886,8 @@ function createDungeonOverlay() {
   win.once('ready-to-show', () => {
     if (win.isDestroyed()) return;
     if (overlayHiddenByUser || gameHiddenActive) { win._visibleBeforeOverlayHide = true; return; }
-    const focusMap = overlayInteractive && isAnyOverlayWindowFocused();
-    if (overlayInteractive && !focusMap && (config.get('overlayInteractionPersistent', false) !== true || !registeredShortcut)) {
+    const focusMap = requestInteraction && overlayInteractive && isAnyOverlayWindowFocused();
+    if (requestInteraction && overlayInteractive && !focusMap && (config.get('overlayInteractionPersistent', false) !== true || !registeredShortcut)) {
       toggleOverlayInteraction(true);
     }
     win.setBounds(dockDisplay().bounds);
@@ -2828,14 +2913,18 @@ function createDungeonOverlay() {
   syncWidgetWindows();
 }
 
-function createMapWindow() {
+function createMapWindow(requestFocus = true) {
   if (mapWindow && !mapWindow.isDestroyed()) {
-    mapWindow.focus();
+    mapWindow._openedPassively = !requestFocus;
+    applyOverlayMousePolicy();
+    if (requestFocus) { mapWindow.show(); mapWindow.focus(); }
+    else mapWindow.showInactive();
     return;
   }
 
   mapWindow = new BrowserWindow({
     ...restoredWindowBounds('mapBounds', { width: 900, height: 900 }, { width: 400, height: 400 }),
+    show: requestFocus,
     frame: false,
     transparent: false,
     resizable: true,
@@ -2851,10 +2940,20 @@ function createMapWindow() {
     },
   });
 
+  mapWindow._openedPassively = !requestFocus;
   mapWindow.setAlwaysOnTop(true, 'screen-saver', 1);
   mapWindow.loadFile(path.join(__dirname, 'renderer', 'map-window.html'));
   trackWindowBounds(mapWindow, 'mapBounds');
   attachOverlayBlurHandler(mapWindow);
+  if (!requestFocus) {
+    const win = mapWindow;
+    win.once('ready-to-show', () => {
+      if (win.isDestroyed()) return;
+      if (overlayHiddenByUser || gameHiddenActive) { win._visibleBeforeOverlayHide = true; return; }
+      applyOverlayMousePolicy();
+      win.showInactive();
+    });
+  }
 
   mapWindow.on('closed', () => {
     mapWindow = null;
@@ -2927,6 +3026,7 @@ ipcMain.handle('get-state', event => ({
   status: appStatus,
   overlayShortcutWarning,
   visibilityShortcutWarning,
+  unavailableWidgetShortcuts,
   overlayInteractive,
   layoutEditing,
   nativeLayoutTracking,
@@ -3069,6 +3169,7 @@ ipcMain.handle('save-config', (_e, newConfig) => {
   if (Object.hasOwn(newConfig, 'widgetOutlineOpacity') && (!Number.isFinite(newConfig.widgetOutlineOpacity)
     || newConfig.widgetOutlineOpacity < 0 || newConfig.widgetOutlineOpacity > 100)) return false;
   const changesShortcuts = Object.hasOwn(newConfig, 'allowSingleKeyShortcuts')
+    || Object.hasOwn(newConfig, 'widgetHotkeys')
     || OverlayShortcuts.bindings.some(key => Object.hasOwn(newConfig, key));
   if (changesShortcuts) {
     const current = { ...OverlayShortcuts.defaults, allowSingleKeyShortcuts: false, ...config.getAll() };

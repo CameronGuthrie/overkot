@@ -738,6 +738,12 @@ const Minimap = (() => {
     const zoomInBtn = _$('#minimap-zoom-in');
     const zoomOutBtn = _$('#minimap-zoom-out');
     const expandBtn = _$('#minimap-expand');
+    window.api?.onWidgetShortcut?.(action => {
+      if (dungeonWidget?.active) return;
+      const controls = { 'minimap-zoom-in': zoomInBtn,
+        'minimap-zoom-out': zoomOutBtn, 'minimap-center': _$('#minimap-locate') };
+      controls[action]?.click();
+    });
     if (zoomInBtn) zoomInBtn.addEventListener('click', () => {
       zoomAt(1.5, viewport.clientWidth / 2, viewport.clientHeight / 2);
     });

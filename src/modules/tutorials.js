@@ -265,7 +265,7 @@
         },
         {
           title: tr('tourAppVisibilityTitle', 'Hide or show the overlay'),
-          body: tr('tourAppVisibilityBody', 'Press {shortcut} to hide or show the overlay. This is a separate shortcut from focusing it. Change either shortcut in Settings → Overlay.').replace('{shortcut}', () => visibilityChord),
+          body: tr('tourAppVisibilityBody', 'Press {shortcut} to show or hide the overlay. You can change this shortcut and the interaction shortcut in Settings → Hotkeys.').replace('{shortcut}', () => visibilityChord),
           visual: 'visibility', chord: visibilityChord,
           action: { label: tr('tourAppVisibilityAction', 'Open Settings'), method: 'openSettings' },
         },

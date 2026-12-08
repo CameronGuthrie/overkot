@@ -98,6 +98,9 @@ window.PlayerWidget = {
       nodes.set(definition.id, { tab, panel }); tabs.append(tab); stage.append(panel);
     }
     select(active);
+    const removeShortcut = api.onWidgetShortcut?.(action => {
+      if (action.startsWith('player-')) select(action.slice('player-'.length));
+    });
     return {
       setLanguage(value) {
         if (destroyed) return;
@@ -108,6 +111,7 @@ window.PlayerWidget = {
       destroy() {
         if (destroyed) return;
         destroyed = true;
+        removeShortcut?.();
         for (const handles of children.values()) for (const child of handles) child.destroy();
         children.clear();
       },

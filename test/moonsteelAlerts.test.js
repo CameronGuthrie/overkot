@@ -51,6 +51,18 @@ test('missing telemetry, pickups and repeated IDs never replay a Moonsteel alert
   assert.equal(f.alerts.length, 1, 'A stale gap does not reset deduplication');
 });
 
+test('locally hidden Moonsteel only alerts if it becomes available to the player', () => {
+  const f = fixture();
+  assert.equal(f.detector.receive(f.frame([weapon({ locallyVisible: false })])), 0);
+  f.tick();
+  assert.equal(f.detector.receive(f.frame([weapon({ locallyVisible: true, pickupTaken: true })])), 0);
+  f.tick();
+  assert.equal(f.detector.receive(f.frame([weapon({ locallyVisible: true })])), 1);
+  f.tick();
+  assert.equal(f.detector.receive(f.frame([weapon({ locallyVisible: false })])), 0);
+  assert.equal(f.alerts.length, 1);
+});
+
 test('new process sessions or area entries permit new alerts while older area packets cannot roll back scope', () => {
   const f = fixture();
   const old = f.frame(); f.detector.receive(old);
