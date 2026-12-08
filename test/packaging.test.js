@@ -28,6 +28,27 @@ test('only the official stable Windows packaging configuration points at the rel
   }
 });
 
+test('Windows updater manifest carries the selected installer version’s changelog', async t => {
+  const { Platform, Arch } = require('electron-builder');
+  const { createUpdateInfoTasks, writeUpdateInfoFiles } = require('app-builder-lib/out/publish/updateInfoBuilder');
+  const { parseUpdateInfo } = require('electron-updater/out/providers/Provider');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'overkot-update-metadata-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  // Build an older entry while a newer one is at the top of changelog.json.
+  const release = require('../changelog.json').versions[1];
+  const version = require('semver').valid(release.version);
+  const config = createConfig({ ...pkg, version }, parseOptions([], windows));
+  const file = path.join(directory, `overkot-setup-${version}.exe`);
+  fs.writeFileSync(file, 'installer fixture');
+  const event = { file, target: { outDir: directory }, arch: Arch.x64,
+    packager: { config, platform: Platform.WINDOWS, platformSpecificBuildOptions: config.win, appInfo: { version } } };
+  const tasks = await createUpdateInfoTasks(event, [{ provider: 'generic', url: 'https://example.invalid' }]);
+  await writeUpdateInfoFiles(tasks, { emitArtifactCreated() {} });
+  const update = parseUpdateInfo(fs.readFileSync(path.join(directory, 'latest.yml'), 'utf8'), 'latest.yml', new URL('https://example.invalid/latest.yml'));
+  assert.equal(update.version, version);
+  assert.deepEqual(update.releaseNotes.split('\n'), release.changes);
+});
+
 test('package staging skips legacy temper images and includes application artwork', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'overkot-stage-assets-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

@@ -35,15 +35,18 @@ test('the bar keeps its chosen monitor through disconnect and reconnect', () => 
   assert.equal(layoutCalls, 3, 'Attached panels are laid out on every monitor change');
 });
 
-test('startup checks once and announces the available version without downloading', () => {
-  let checks = 0, options;
+test('startup checks once and shares the Info changelog with the offered update', async () => {
+  let checks = 0, options, getChangelog, updateNotes;
+  const catalog = { versions: [{ version: '9.8.7', changes: ['New notes'] }] };
   const notifications = [];
   class FakeUpdater extends EventEmitter {
     constructor(input) { super(); options = input; }
     check() { checks++; return Promise.resolve(); }
+    updateReleaseNotes(value) { updateNotes = value; }
     sessionEnding() {}
   }
   const context = vm.createContext({ path, Updater: FakeUpdater, updater: null, IS_BETA: false, services: { releases: 'https://updates.example' },
+    changelogSource: { load: async () => catalog }, ipcMain: { handle(_key, callback) { getChangelog = callback; } },
     app: { isPackaged: true, on() {} }, process: { platform: 'win32', env: {}, resourcesPath: 'fixture' },
     require: () => ({ existsSync: () => true }), log() {}, updateWindow: null,
     config: { get: () => true }, BrowserWindow: { getAllWindows: () => [] },
@@ -56,4 +59,9 @@ test('startup checks once and announces the available version without downloadin
   assert.equal(checks, 1);
   vm.runInContext("updater.emit('changed', {phase:'available',version:'9.8.7'}); updater.emit('changed', {phase:'ready',version:'9.8.7'})", context);
   assert.deepEqual(notifications, [false], 'The update notice opens once without taking focus');
+  assert.equal(await options.loadChangelog(), catalog);
+  vm.runInContext(main.slice(main.indexOf("ipcMain.handle('get-changelog'"), main.indexOf("ipcMain.on('window-minimize'")), context);
+  assert.equal(await getChangelog(), catalog);
+  assert.equal(updateNotes, catalog, 'Opening Info forwards the same notes to the existing updater');
+  assert.equal(checks, 1, 'Loading release notes never starts another installer check');
 });

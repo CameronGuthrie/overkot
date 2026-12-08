@@ -1,6 +1,7 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
 let t = {}, platformSupport = {}, actionBusy = false, updateRevision = 0;
+let notesRequest = null;
 let updateState = { phase: 'checking', supported: true, currentVersion: '', version: null, changes: [], percent: 0 };
 const tr = (key, fallback, values = {}) => (t[key] || fallback).replace(/\{(\w+)\}/g, (token, name) => values[name] ?? token);
 const positive = value => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -71,6 +72,10 @@ function renderUpdate(state) {
   if (state.version && !changes.length) {
     const li = document.createElement('li'); li.textContent = tr('updateNotesUnavailable', 'Release notes are not available yet.'); $('#update-notes').append(li);
   }
+  const retry = $('#update-retry-notes');
+  retry.hidden = !state.version || changes.length > 0 || !['available', 'downloading', 'ready', 'error'].includes(phase);
+  retry.disabled = !!notesRequest && notesRequest.version === state.version;
+  retry.textContent = retry.disabled ? tr('inventoryLoading', 'Loading…') : tr('widgetsRetry', 'Retry');
   // This policy is fixed, including when an older profile still says automatic:true.
   $('#update-policy').textContent = state.supported ? tr('updatePolicy', 'Overkot checks at startup. Downloads and installation start only when you choose.') : '';
   $('#update-check').hidden = !state.supported || installError || ['ready', 'installing', 'blocked'].includes(phase);
@@ -85,10 +90,33 @@ function renderUpdate(state) {
   $('#close-btn').disabled = installing;
 }
 
+async function retryReleaseNotes() {
+  const version = updateState.version, revision = updateRevision;
+  if (!version || $('#update-retry-notes').hidden || notesRequest?.version === version) return;
+  const request = { version };
+  notesRequest = request;
+  renderUpdate(updateState);
+  try {
+    const snapshot = await window.api.refreshUpdateNotes();
+    // Progress and install events can arrive during the retry. Apply only notes
+    // for this target, and keep newer notes already delivered by an event.
+    if (notesRequest === request && updateState.version === version && snapshot?.version === version
+        && Array.isArray(snapshot.changes) && snapshot.changes.length && (updateRevision === revision || !updateState.changes?.length)) {
+      renderUpdate({ changes: snapshot.changes });
+    }
+  } catch { /* Keep the unavailable message and allow another retry. */ }
+  finally {
+    if (notesRequest === request) {
+      notesRequest = null;
+      renderUpdate(updateState);
+    }
+  }
+}
+
 async function runUpdateAction(action, install = false) {
   const installReady = updateState.phase === 'ready' || updateState.phase === 'error' && updateState.errorStage === 'install';
   if (actionBusy || updateState.phase === 'installing' || (install && !installReady)) return;
-  const previous = { ...updateState }, revision = updateRevision;
+  const version = updateState.version, revision = updateRevision;
   actionBusy = true;
   renderUpdate(install ? { ...updateState, phase: 'installing', errorStage: null } : updateState);
   let failed = false;
@@ -98,7 +126,7 @@ async function runUpdateAction(action, install = false) {
     if (!install && revision === updateRevision && result?.phase) renderUpdate(result);
   } catch {
     failed = true;
-    if (install) renderUpdate({ ...previous, phase: 'ready' });
+    if (install && updateState.version === version && updateState.phase === 'installing') renderUpdate({ phase: 'ready' });
   } finally {
     actionBusy = false;
     renderUpdate(updateState);
@@ -114,6 +142,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('#update-download').onclick = () => runUpdateAction(() => window.api.downloadAppUpdate());
   $('#update-install').onclick = () => runUpdateAction(() => window.api.installAppUpdate(), true);
   $('#update-installer').onclick = () => window.api.downloadInstaller();
+  $('#update-retry-notes').onclick = retryReleaseNotes;
   const unsubscribe = window.api.onUpdateChanged(state => { updateRevision++; renderUpdate(state); });
   window.addEventListener('beforeunload', () => unsubscribe?.(), { once: true });
   try {

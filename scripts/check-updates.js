@@ -27,14 +27,18 @@ app.whenReady().then(async () => {
   const english = JSON.parse(fs.readFileSync(path.join(appRoot, 'langs', 'en.json'), 'utf8'));
   ipcMain.on('get-i18n', event => { event.returnValue = { translations: { en: english }, languages: [] }; });
   const actions = [], errors = [], captures = [];
-  let state = { supported: true, automatic: false, currentVersion: '0.0.14', version: '0.0.15', phase: 'available', percent: 0,
-    changes: ['Choose the monitor for your Overkot bar.', '<img src=x onerror="throw new Error(123)">'] };
-  let finishDownload, finishInstall;
+  let state = { supported: true, automatic: false, currentVersion: '0.0.14', version: '0.0.15', phase: 'available', percent: 0, changes: [] };
+  const releaseNotes = ['Choose the monitor for your Overkot bar.', '<img src=x onerror="throw new Error(123)">'];
+  let finishDownload, finishInstall, finishNotes, notesRequests = 0;
   let win;
   const emit = patch => { state = { ...state, ...patch }; win.webContents.send('updates:changed', state); };
   ipcMain.handle('get-state', () => ({ config: { language: 'en', theme: 'classic' }, platformSupport: { platform: 'win32' } }));
   ipcMain.handle('updates:state', () => state);
   ipcMain.handle('updates:check', () => { actions.push('check'); return state; });
+  ipcMain.handle('updates:refresh-notes', () => {
+    notesRequests++;
+    return new Promise(resolve => { finishNotes = resolve; });
+  });
   ipcMain.handle('updates:download', () => {
     actions.push('download'); emit({ phase: 'downloading', percent: 0 });
     return new Promise(resolve => { finishDownload = resolve; });
@@ -62,8 +66,11 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate("document.getElementById('update-heading').textContent"), 'Overkot 0.0.15');
   assert.match(await evaluate("document.getElementById('update-version-path').textContent"), /Installed 0\.0\.14.*New 0\.0\.15/);
   assert.match(await evaluate("document.getElementById('update-policy').textContent"), /only when you choose/);
-  assert.equal(await evaluate("document.querySelectorAll('#update-notes img').length"), 0, 'Release notes remain plain text');
   await capture('available');
+  await evaluate("document.getElementById('update-retry-notes').click();document.getElementById('update-retry-notes').click()");
+  await until(() => notesRequests === 1, 'release notes retry');
+  assert.equal(await evaluate("document.getElementById('update-retry-notes').disabled"), true);
+  assert.equal(await evaluate("document.getElementById('update-download').disabled"), false, 'Notes lookup leaves download available');
   await evaluate("document.getElementById('update-download').click();document.getElementById('update-download').click()");
   await until(() => !!finishDownload, 'explicit download action');
   assert.deepEqual(actions, ['download']);
@@ -74,6 +81,23 @@ app.whenReady().then(async () => {
   await capture('downloading-37');
   emit({ phase: 'ready', percent: 100 }); finishDownload(state);
   await until(async () => await evaluate("!document.getElementById('update-install').hidden && !document.getElementById('update-install').disabled"), 'ready install button');
+  finishNotes({ ...state, phase: 'available', changes: [] });
+  await until(() => evaluate("!document.getElementById('update-retry-notes').disabled && !document.getElementById('update-retry-notes').hidden"), 'notes can be retried from the ready state');
+  await evaluate("document.getElementById('update-retry-notes').click()");
+  await until(() => notesRequests === 2, 'ready-state release notes retry');
+  assert.equal(await evaluate("document.getElementById('update-install').disabled"), false, 'Notes lookup leaves installation available');
+  // The changelog can arrive after the installer. Exercise that second event in
+  // the same window without a recheck, a second download, or reopening the UI.
+  emit({ changes: releaseNotes });
+  await until(() => evaluate("!document.getElementById('update-notes-section').hidden && document.querySelectorAll('#update-notes li').length === 2"), 'delayed notes shown for the downloaded version');
+  finishNotes({ ...state, phase: 'available', changes: ['Older response'] });
+  await until(() => evaluate("document.getElementById('update-retry-notes').hidden && !document.getElementById('update-retry-notes').disabled"), 'background notes win over a late retry response');
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#update-notes li'), item => item.textContent)"), releaseNotes);
+  assert.equal(await evaluate("document.querySelectorAll('#update-notes img').length"), 0, 'Release notes remain plain text');
+  assert.equal(await evaluate("document.getElementById('update-heading').textContent"), 'Overkot 0.0.15');
+  assert.equal(await evaluate("document.getElementById('update-download').hidden"), true);
+  assert.equal(await evaluate("!document.getElementById('update-install').hidden && !document.getElementById('update-install').disabled"), true);
+  assert.deepEqual(actions, ['download']);
   assert.equal(await evaluate("document.getElementById('update-progress').value"), 100);
   await capture('ready');
   await evaluate("document.getElementById('update-install').click();document.getElementById('update-install').click()");
@@ -107,7 +131,7 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'), true, 'Narrow update dialog has no horizontal overflow');
   await capture('narrow-unsupported');
   assert.deepEqual(errors, []);
-  const summary = { ok: true, source, output, actions, captures, checks: ['full quality icon and new version', 'manual download and install', 'real progress and transfer rate', 'safe release notes', 'indeterminate install preparation', 'duplicate action prevention', 'failed install retry', 'current/offline/unsupported', 'narrow layout'], errors };
+  const summary = { ok: true, source, output, actions, notesRequests, captures, checks: ['full quality icon and new version', 'manual download and install', 'real progress and transfer rate', 'release notes retry before and after download', 'newer background notes retained', 'safe release notes', 'indeterminate install preparation', 'duplicate action prevention', 'failed install retry', 'current/offline/unsupported', 'narrow layout'], errors };
   fs.writeFileSync(path.join(output, 'summary.json'), JSON.stringify(summary, null, 2));
   console.log(JSON.stringify(summary)); app.exit(0);
 }).catch(error => { console.error(error.stack); app.exit(1); });

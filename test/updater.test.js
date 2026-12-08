@@ -150,6 +150,76 @@ test('malformed/missing notes do not prevent a valid update or show notes for an
   assert.equal((await updater.check()).phase, 'available'); assert.deepEqual(updater.snapshot().changes, []);
 });
 
+test('installer metadata supplies only the offered release when the catalog is behind', async () => {
+  for (const releaseNotes of ['First change\r\n\r\nSecond change', [
+    { version: futureVersion, note: 'Unrelated change' },
+    { version: nextVersion, note: 'First change\nSecond change' },
+  ]]) {
+    const f = fixture({ loadChangelog: async () => ({ versions: [{ version: futureVersion, changes: ['Unrelated change'] }] }) });
+    f.backend.checkForUpdates = async () => ({ updateInfo: { version: nextVersion, releaseNotes } });
+    const result = await f.updater.check();
+    assert.deepEqual(result.changes, ['First change', 'Second change']);
+    assert.equal(result.version, nextVersion);
+  }
+});
+
+test('slow release notes can arrive after the download without disturbing the ready installer', async () => {
+  let finish, reads = 0;
+  const { updater, calls } = fixture({ loadChangelog: () => new Promise(resolve => { reads++; finish = resolve; }) });
+  const checking = updater.check();
+  await new Promise(done => setImmediate(done));
+  assert.equal(updater.snapshot().phase, 'available');
+  assert.equal((await updater.download()).phase, 'ready');
+  const retry = updater.refreshReleaseNotes();
+  assert.equal(updater.refreshReleaseNotes(), retry);
+  finish({ versions: [{ version: nextVersion, changes: ['Late notes'] }] });
+  const state = await checking;
+  assert.deepEqual(await retry, state);
+  assert.deepEqual(state.changes, ['Late notes']);
+  assert.equal(state.phase, 'ready');
+  assert.equal(state.percent, 100);
+  assert.equal(reads, 1);
+  assert.equal(calls.downloads, 1);
+  assert.deepEqual(calls.restarts, []);
+});
+
+test('download completion and reopening retry missing notes without repeating the installer check or download', async () => {
+  let reads = 0;
+  const { updater, calls } = fixture({ loadChangelog: async () => {
+    if (++reads < 3) throw new Error('offline');
+    return { versions: [{ version: nextVersion, changes: ['Recovered notes'] }] };
+  } });
+  assert.deepEqual((await updater.check()).changes, []);
+  await updater.download();
+  await new Promise(done => setImmediate(done));
+  assert.equal(reads, 2);
+  const ready = await updater.check();
+  assert.deepEqual(ready.changes, ['Recovered notes']);
+  assert.equal(ready.phase, 'ready');
+  assert.equal(ready.percent, 100);
+  assert.equal(calls.checks, 1);
+  assert.equal(calls.downloads, 1);
+});
+
+test('a completed refresh for an old offer cannot replace notes for the new offer', async () => {
+  let finishOld, reads = 0;
+  const { updater, backend } = fixture({ loadChangelog: async () => {
+    if (++reads === 2) return new Promise(resolve => { finishOld = resolve; });
+    return { versions: [{ version: futureVersion, changes: ['Current notes'] }] };
+  } });
+  await updater.check();
+  const old = updater.refreshReleaseNotes();
+  backend.checkForUpdates = async () => ({ updateInfo: { version: futureVersion } });
+  await updater.check();
+  finishOld({ versions: [{ version: futureVersion, changes: ['Stale notes'] }] });
+  await old;
+  assert.deepEqual(updater.snapshot().changes, ['Current notes']);
+  updater.updateReleaseNotes({ versions: [{ version: nextVersion, changes: ['Previous update'] }] });
+  assert.deepEqual(updater.snapshot().changes, ['Current notes']);
+  updater.updateReleaseNotes({ versions: [{ version: futureVersion, changes: ['Updated in Info'] }] });
+  assert.deepEqual(updater.snapshot().changes, ['Updated in Info']);
+});
+
 test('download errors preserve manual control and permit retry', async () => {
   const f = fixture(); await f.updater.check();
   f.backend.downloadUpdate = async () => { throw new Error('checksum mismatch'); };

@@ -19,6 +19,7 @@ function fixture(overrides = {}, initial = available) {
   };
   const api = { getState: async () => ({ config: { language: 'en' }, platformSupport: { platform: 'win32' } }),
     getUpdateState: async () => initial, onUpdateChanged: callback => { changed = callback; return () => calls.push('unsubscribe'); },
+    refreshUpdateNotes: async () => { calls.push('retry-notes'); return initial; },
     checkAppUpdates: async () => { calls.push('check'); return initial; },
     downloadAppUpdate: async () => { calls.push('download'); return { ...initial, phase: 'ready' }; },
     installAppUpdate: async () => { calls.push('install'); return true; },
@@ -87,6 +88,26 @@ test('a late initial state cannot replace a newer progress event', async () => {
   const loaded = f.start(); await tick();
   f.emit({ ...available, phase: 'downloading', percent: 63 }); finish(available); await loaded;
   assert.equal(f.node('#update-progress').value, 63); assert.equal(f.node('#update-download').hidden, true);
+});
+
+test('retrying a missing changelog uses the response only for the matching target and never rolls back installation state', async () => {
+  let finish;
+  const f = fixture({ refreshUpdateNotes: () => new Promise(resolve => { finish = resolve; }) }, { ...available, changes: [] });
+  await f.start();
+  const pending = f.click('update-retry-notes');
+  f.emit({ ...available, phase: 'ready', changes: [] });
+  finish(available); await pending;
+  assert.deepEqual(f.node('#update-notes').children.map(item => item.textContent), ['A new feature']);
+  assert.equal(f.node('#update-retry-notes').hidden, true);
+  assert.equal(f.node('#update-install').hidden, false);
+  assert.equal(f.node('#update-download').hidden, true);
+  f.emit({ ...available, version: '0.0.16', changes: [] });
+  const nextRetry = f.click('update-retry-notes');
+  f.emit({ ...available, version: '0.0.17', changes: [] });
+  finish({ ...available, version: '0.0.16' }); await nextRetry;
+  assert.equal(f.node('#update-heading').textContent, 'Overkot 0.0.17');
+  assert.equal(f.node('#update-retry-notes').hidden, false);
+  assert.match(f.node('#update-notes').children[0].textContent, /not available/);
 });
 
 test('an asynchronous installer failure keeps the downloaded update available for install retry', async () => {

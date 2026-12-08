@@ -175,6 +175,7 @@ contextBridge.exposeInMainWorld('api', {
   // App updates: the renderer chooses actions, never download URLs or paths.
   openUpdates: () => ipcRenderer.send('updates:open'),
   getUpdateState: () => ipcRenderer.invoke('updates:state'),
+  refreshUpdateNotes: () => ipcRenderer.invoke('updates:refresh-notes'),
   checkAppUpdates: () => ipcRenderer.invoke('updates:check'),
   downloadAppUpdate: () => ipcRenderer.invoke('updates:download'),
   installAppUpdate: () => ipcRenderer.invoke('updates:install'),

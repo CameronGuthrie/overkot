@@ -82,6 +82,12 @@ function packagedMetadata(pkg, { beta = false, linuxTest = false } = {}) {
 
 function stageFor(options) { return options.beta ? BETA_STAGE : options.linuxTest ? LINUX_TEST_STAGE : STAGE; }
 
+function releaseChangesForBuild(version) {
+  const release = findRelease(require('../changelog.json'), version);
+  if (!release) throw new Error(`Missing changelog for ${version}`);
+  return release.changes;
+}
+
 function createConfig(pkg, options, stage = stageFor(options)) {
   const { win, nsis, portable, linux, appImage, deb, rpm, pacman, mac, ...common } = pkg.build;
   const languages = require('../langs/_languages.json');
@@ -100,6 +106,10 @@ function createConfig(pkg, options, stage = stageFor(options)) {
   config.publish = options.platform === 'win32' && releases ? { provider: 'generic', url: releases, channel: 'latest' } : null;
   if (options.platform === 'win32') {
     config.win = { ...win, icon: path.join(ROOT, win.icon) };
+    if (options.targets.includes('nsis')) {
+      const changes = releaseChangesForBuild(pkg.version).map(change => change.replace(/[\r\n]+/g, ' ').trim());
+      config.win.releaseInfo = { ...(win.releaseInfo || config.releaseInfo), releaseNotes: changes.join('\n') };
+    }
     config.nsis = { ...nsis, include: path.join(ROOT, nsis.include) };
     for (const field of ['installerIcon', 'uninstallerIcon', 'installerHeader', 'installerSidebar', 'uninstallerSidebar']) {
       if (nsis[field]) config.nsis[field] = path.join(ROOT, nsis[field]);
@@ -306,10 +316,7 @@ async function main(args = process.argv.slice(2)) {
     // npmRebuild:false alone still scans the parent node_modules tree.
     + 'module.exports.beforeBuild = async () => false;\n');
   // The install wizard embeds this release family's notes, so it works offline.
-  const changelog = JSON.parse(fs.readFileSync(path.join(ROOT, 'changelog.json'), 'utf8'));
-  const release = findRelease(changelog, pkg.version);
-  if (!release) throw new Error(`Missing changelog for ${pkg.version}`);
-  const notes = [`Overkot ${pkg.version}`, '', ...release.changes.map(change => `- ${change}`)].join('\r\n');
+  const notes = [`Overkot ${pkg.version}`, '', ...releaseChangesForBuild(pkg.version).map(change => `- ${change}`)].join('\r\n');
   fs.writeFileSync(path.join(ROOT, '.build', 'release-notes.txt'), notes + '\r\n');
   const packagingStarted = performance.now();
   const packagingLabel = options.targets[0] === 'dir' ? 'Unpacked app' : options.fast ? 'Fast portable (ZIP compression)' : `${options.platform} ${options.arch} ${options.targets.join(', ')} packaging`;

@@ -50,7 +50,7 @@ const { InventoryPoller, loadCachedTimers } = require('./modules/inventoryPoller
 const { DataSnapshots } = require('./modules/dataSnapshots');
 const { collectInventoryNames } = require('./renderer/inventory-format');
 const { Updater, CURRENT_VERSION } = require('./modules/updater');
-const { mergeChangelog } = require('./modules/releaseNotes');
+const { createChangelogSource, MAX_CHANGELOG_BYTES } = require('./modules/changelogSource');
 const { ConfigStore, isWindowCloseFocus } = require('./modules/config');
 const OverlayShortcuts = require('./modules/overlayShortcuts');
 const { createMouseShortcuts } = require('./modules/mouseShortcuts');
@@ -124,6 +124,18 @@ let groupFinderWindow = null;
 let marketWindow = null;
 let dailyBriefWindow = null;
 let tray = null;
+const changelogSource = createChangelogSource({
+  readBundled: async () => JSON.parse(await require('node:fs/promises').readFile(path.join(__dirname, '..', 'changelog.json'), 'utf8')),
+  readRemote: async () => {
+    if (!services.releases) return null;
+    const { data } = await require('axios').get(`${services.releases}/changelog.json`, {
+      timeout: 8000, responseType: 'json', maxContentLength: MAX_CHANGELOG_BYTES, maxRedirects: 0,
+      headers: { 'Cache-Control': 'no-cache', 'User-Agent': `overkot/${CURRENT_VERSION}` },
+    });
+    return data;
+  },
+  log: message => log('UPDATE', message),
+});
 const config = new ConfigStore();
 const appearanceSession = createAppearanceSession({ config, broadcast: current => broadcastAppearance(current) });
 // Briefs are opened by login/reset or the dock, never restored from yesterday.
@@ -1386,6 +1398,7 @@ function startAppUpdates() {
     !process.env.PORTABLE_EXECUTABLE_FILE &&
     require('fs').existsSync(path.join(process.resourcesPath, 'app-update.yml'));
   updater = new Updater({ supported,
+    loadChangelog: () => changelogSource.load(),
     log: message => log('UPDATE', message) });
   let notifiedVersion = null;
   updater.on('changed', state => {
@@ -3013,6 +3026,7 @@ ipcMain.on('get-i18n', (event) => {
 
 ipcMain.on('updates:open', () => { createUpdateWindow(); void updater?.check(); });
 ipcMain.handle('updates:state', () => updater?.snapshot() || { phase: 'unsupported', currentVersion: CURRENT_VERSION });
+ipcMain.handle('updates:refresh-notes', () => updater?.refreshReleaseNotes());
 ipcMain.handle('updates:check', () => updater?.check());
 ipcMain.handle('updates:download', () => updater?.download(true));
 ipcMain.handle('updates:install', () => updater?.installNow() || false);
@@ -3287,28 +3301,8 @@ ipcMain.handle('save-config', (_e, newConfig) => {
 });
 
 ipcMain.handle('get-changelog', async () => {
-  // Always start with the local bundled changelog (matches installed version)
-  let changelog = { versions: [] };
-  try {
-    const changelogPath = path.join(__dirname, '..', 'changelog.json');
-    delete require.cache[changelogPath];
-    changelog = mergeChangelog(require(changelogPath));
-    log('IPC', `Loaded local changelog (${changelog.versions.length} versions)`);
-  } catch (e) {
-    log('IPC', `Failed to load local changelog: ${e.message}`);
-  }
-
-  if (services.releases) {
-    try {
-      const { data } = await require('axios').get(`${services.releases}/changelog.json`, {
-        timeout: 5000, responseType: 'json', maxContentLength: 512 * 1024, maxRedirects: 0,
-      });
-      if (Array.isArray(data?.versions)) changelog = mergeChangelog(changelog, data);
-    } catch (error) {
-      log('IPC', `Changelog fetch failed: ${error.message}`);
-    }
-  }
-
+  const changelog = await changelogSource.load();
+  updater?.updateReleaseNotes(changelog);
   return changelog;
 });
 

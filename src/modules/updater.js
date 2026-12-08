@@ -8,19 +8,27 @@ const EMPTY_PROGRESS = { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0
 const boundedBytes = value => typeof value === 'number' && Number.isFinite(value)
   ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, value)) : 0;
 
-function releaseChanges(data, version) {
-  const entry = findRelease(data, version);
-  return Array.isArray(entry?.changes) ? entry.changes.filter(item => typeof item === 'string').slice(0, 50).map(item => item.slice(0, 600)) : [];
+function usableChanges(changes) {
+  return Array.isArray(changes) ? changes.filter(item => typeof item === 'string' && item.trim())
+    .slice(0, 50).map(item => item.slice(0, 600)) : [];
+}
+
+function releaseChanges(data, version) { return usableChanges(findRelease(data, version)?.changes); }
+
+function manifestChanges(info) {
+  const notes = Array.isArray(info.releaseNotes) ? findRelease({ versions: info.releaseNotes }, info.version)?.note : info.releaseNotes;
+  return typeof notes === 'string' ? usableChanges(notes.split(/\r?\n/).map(line => line.trim())) : [];
 }
 
 class Updater extends EventEmitter {
-  constructor({ supported = false, backend, log = () => {}, fetch = axios.get,
+  constructor({ supported = false, backend, log = () => {}, fetch = axios.get, loadChangelog,
     scheduleInstall = callback => setTimeout(callback, 250),
     makeToken = () => new (require('builder-util-runtime').CancellationToken)() } = {}) {
     super();
     supported = supported && !!RELEASES_URL;
     this.log = log;
     this.fetch = fetch;
+    this.loadChangelog = loadChangelog || (() => this._getJSON('changelog.json'));
     this.makeToken = makeToken;
     this.scheduleInstall = scheduleInstall;
     this.backend = supported ? (backend || require('electron-updater').autoUpdater) : null;
@@ -79,7 +87,29 @@ class Updater extends EventEmitter {
     })).data;
   }
 
+  updateReleaseNotes(catalog, version = this.state.version) {
+    if (!version || version !== this.state.version) return;
+    const changes = releaseChanges(catalog, version);
+    if (changes.length && (changes.length !== this.state.changes.length || changes.some((note, i) => note !== this.state.changes[i]))) {
+      this._set({ changes });
+    }
+  }
+
+  refreshReleaseNotes() {
+    const { version } = this.state;
+    if (!version) return Promise.resolve(this.snapshot());
+    if (this._notesRequest?.version === version) return this._notesRequest.promise;
+    const promise = Promise.resolve().then(() => this.loadChangelog())
+      .then(catalog => this.updateReleaseNotes(catalog, version))
+      .catch(error => this.log(`Update notes unavailable: ${error.message}`))
+      .then(() => this.snapshot())
+      .finally(() => { if (this._notesRequest?.promise === promise) this._notesRequest = null; });
+    this._notesRequest = { version, promise };
+    return promise;
+  }
+
   check() {
+    if (this.state.phase === 'ready' && !this.state.changes.length) return this.refreshReleaseNotes();
     if (!this.backend || this._downloadPromise || ['ready', 'installing'].includes(this.state.phase)) return Promise.resolve(this.snapshot());
     if (this._checkPromise) return this._checkPromise;
     this._checkPromise = this._check().finally(() => { this._checkPromise = null; });
@@ -87,7 +117,8 @@ class Updater extends EventEmitter {
   }
 
   async _check() {
-    this._set({ phase: 'checking', errorStage: null });
+    const previous = this.snapshot();
+    this._set({ phase: 'checking', version: null, changes: [], errorStage: null });
     try {
       const kill = await this._getJSON('killswitch.json').catch(() => null);
       if (kill && ['kill', 'force-update'].includes(kill.action) &&
@@ -102,8 +133,9 @@ class Updater extends EventEmitter {
         this._set({ phase: 'current', version: null, changes: [], ...EMPTY_PROGRESS });
         return this.snapshot();
       }
-      const data = await this._getJSON('changelog.json').catch(() => null);
-      this._set({ phase: 'available', version, changes: releaseChanges(data, version), ...EMPTY_PROGRESS });
+      const changes = previous.version === version && previous.changes.length ? previous.changes : manifestChanges(result.updateInfo);
+      this._set({ phase: 'available', version, changes, ...EMPTY_PROGRESS });
+      await this.refreshReleaseNotes();
     } catch (error) {
       this.log(`Update check failed: ${error.message}`);
       this._set({ phase: 'error', errorStage: 'check' });
@@ -130,6 +162,7 @@ class Updater extends EventEmitter {
       await this.backend.downloadUpdate(token);
       this._set(token.cancelled ? { phase: 'available', ...EMPTY_PROGRESS }
         : { phase: 'ready', percent: 100, bytesPerSecond: 0, transferred: this.state.total || this.state.transferred });
+      if (!token.cancelled && !this.state.changes.length) void this.refreshReleaseNotes();
     } catch (error) {
       if (!token.cancelled) this.log(`Update download failed: ${error.message}`);
       this._set({ phase: token.cancelled ? 'available' : 'error', errorStage: token.cancelled ? null : 'download', ...EMPTY_PROGRESS });

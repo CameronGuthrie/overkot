@@ -20,6 +20,9 @@ h1 { font-size: 26px; font-weight: 650; line-height: 1.2; letter-spacing: -.025e
 .update-release h2 { font-size: 13px; font-weight: 650; margin: 0 0 8px; }
 #update-notes { padding-left: 17px; margin: 0; color: var(--text-secondary, var(--text-muted, #9ba99a)); }
 #update-notes li { font-size: 13px; line-height: 1.55; padding: 3px 0 3px 2px; overflow-wrap: anywhere; }
+#update-retry-notes { margin-top: 7px; padding: 4px 9px; border: 1px solid var(--theme-border, #3a4938); border-radius: 5px; color: inherit; background: var(--theme-control, #202b21); font: inherit; font-size: 12px; cursor: pointer; }
+#update-retry-notes:disabled { opacity: .6; cursor: wait; }
+#update-retry-notes:focus-visible { outline: 2px solid var(--theme-accent, #badf9c); }
 #update-policy { color: var(--text-muted, #9ba99a); font-size: 12px; line-height: 1.6; margin: 19px 0 0; }
 footer { flex: none; padding: 15px 26px; border-top: 1px solid var(--theme-border, #3a4938); display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; background: var(--bg-base, #171c16); }
 footer button { border: 1px solid var(--theme-border, #3a4938); border-radius: 7px; padding: 10px 13px; background: var(--theme-control, #202b21); color: var(--text-primary, #e6eee4); font: 600 12px var(--font-ui, 'Segoe UI', sans-serif); cursor: pointer; }
