@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "v0.0.31",
+      "changes": [
+        "Updated Overkot to work with Soulframe Preludes 17.5: A Thawtide Most Fowl.",
+        "Restored nearby weapon drop detection on the Mini-Map and expanded map.",
+        "Improved player tracking performance, keeping your position and facing updated smoothly while Overkot searches for nearby weapons and dungeon rooms.",
+        "Improved Moonsteel detection to address reports of Moonsteel weapons appearing as ordinary drops.",
+        "Added a hollow white ring for weapons whose Moonsteel status cannot be confirmed. Ordinary weapons retain their solid white dot, while confirmed Moonsteel weapons retain their glowing purple star.",
+        "Fixed an intermittent issue that could cause Overkot to lose a weapon’s Moonsteel status while it was still on the ground."
+      ]
+    },
+    {
       "version": "v0.0.30",
       "changes": [
         "Fixed the map losing track of your position in Midrath after you leave a dungeon with the host as a co-op client.",
