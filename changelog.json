@@ -1,6 +1,21 @@
 {
   "versions": [
     {
+      "version": "v0.0.32",
+      "changes": [
+        "Restored dungeon maps on the Mini-Map and expanded map after the Soulframe Preludes 17.5 update.",
+        "Fixed incorrect room layouts in the Glades of Andurin, Neath’uns and Undercity.",
+        "Fixed an issue where outdated cached data could stop dungeon maps from loading after a game update.",
+        "Added support for 13 more dungeon layouts, bringing the total to 66.",
+        "Updated dungeon room outlines to match the latest game maps.",
+        "Added the missing Crypt entrance on Pigwen Island.",
+        "Updated possible boss spawn locations, including Thawtide encounters.",
+        "Corrected the location of a Vadagar pool.",
+        "Fixed Ancestor markers sometimes staying on the map after you left an area.",
+        "Updated Wolf Training to show the new maximum energy of 200, up from 150."
+      ]
+    },
+    {
       "version": "v0.0.31",
       "changes": [
         "Updated Overkot to work with Soulframe Preludes 17.5: A Thawtide Most Fowl.",
