@@ -114,10 +114,22 @@ test('logout and level transitions remove every marker and pending identificatio
     'ProcLevelSetup.lua: STATS ENTER_LEVEL /SF/Levels/Procs/MidrathProc',
     'ProcLevelSetup.lua: STATS EXIT_LEVEL /SF/Levels/Procs/MidrathProc',
     'LoginScripts.lua: STATS ENTER_LEVEL /SF/Levels/Procs/MidrathProc',
+    '3347.841 Script [Info]: LoadTriggers.lua: STATS EXIT_LEVEL /SF/Levels/Procs/MidrathProc',
+    'Script [Info]: LoadTriggers.lua: STATS ENTER_LEVEL /SF/Levels/Procs/Tales/GladesTalesCorrupted',
   ]) {
     const watcher = new AncestorWatcher();
     feed(watcher, [start(), boon(), start('/SecondHint'), reset, boon()]);
     assert.deepEqual(watcher.getAncestors(), []);
+  }
+});
+
+test('encounter positions accept compact and spaced vectors before a parent hint', () => {
+  for (const gap of ['', ' ', '  ', '\t']) {
+    const watcher = new AncestorWatcher();
+    const line = start().replace('at pos [', `at pos${gap}[`);
+    feed(watcher, [`${line}, parent hint : /Layer0/ParentHint1`, boon('TuvalkaneBoonNpc')]);
+    assert.deepEqual(watcher.getAncestors().map(e => [e.id, e.ancestorName, e.x, e.z]),
+      [[hint, 'Tuvalkane', -1098.65, -430.75]]);
   }
 });
 

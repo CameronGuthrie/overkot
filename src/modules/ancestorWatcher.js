@@ -9,10 +9,10 @@ const { LogWatcher } = require('./logWatcher');
 
 const ANCESTOR_ENCOUNTER_TOKEN = 'DynamicGodsAndGhostEncounter';
 const NUMBER = '([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?)';
-const RE_START = new RegExp('ENCMGR: Encounter (.*?) started at (.*?) at pos \\[\\(' + NUMBER + ',\\s*' + NUMBER + ',\\s*' + NUMBER + ',');
+const RE_START = new RegExp('ENCMGR: Encounter (.*?) started at (.*?) at pos[ \\t]*\\[\\(' + NUMBER + ',\\s*' + NUMBER + ',\\s*' + NUMBER + ',');
 const RE_END = /ENCMGR: Encounter (.*?) (?:was abandoned|has completed) on hint (.*?)(?: at | with |$)/;
 const RE_BOON = /ResourceLoader\b.*?\(\/SF\/Types\/Npcs\/BoonNPC\/([^()]+BoonNpc)\)/i;
-const RE_LEVEL_CHANGE = /(?:ProcLevelSetup|LoginScripts)\.lua: STATS (?:ENTER|EXIT)_LEVEL/;
+const RE_LEVEL_CHANGE = /(?:ProcLevelSetup|LoginScripts|LoadTriggers)\.lua: STATS (?:ENTER|EXIT)_LEVEL\b/;
 const RE_LOGOUT = /MainMenu\.lua: Main menu - LogOut\(\)|QUIT :Logged out of game/;
 const RE_TIMESTAMP = /^\s*(\d+(?:\.\d+)?)\s/;
 const READ_CHUNK_BYTES = 262144;

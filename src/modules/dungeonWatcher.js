@@ -23,9 +23,26 @@ const SETS = {
 const UNDERCITY_GENERATORS = new Set(['UnderCityAllTiles', 'UnderCityAlleys', 'UnderCityBaseShort', 'UnderCityCliffCave',
   'UnderCityCliffTown', 'UnderCityForge', 'UnderCityGaol', 'UnderCityGauntlet', 'UnderCityGranary', 'UnderCityManor',
   'UnderCityMill', 'UnderCityNeighbourhood', 'UnderCityTestOne', 'UnderCityTheater', 'UnderCityTreasury']);
+// Only resolve the room set. The layout service still needs the exact generator's table.
+const GENERATOR_SETS = new Map([
+  ['/SF/Levels/Procs/UnderCityPortCity', 'UnderCityMidrath'],
+  ['/SF/Levels/Procs/Quest/OrengallPupRescueUCMill', 'UnderCityMidrath'],
+  ['/SF/Levels/Procs/Quest/UnderCityDemo', 'UnderCityMidrath'],
+  ['/SF/Levels/Procs/Quest/UnderCityGarrenTotem', 'UnderCityMidrath'],
+  ['/SF/Levels/Procs/Tales/CryptTalesWaveProcLevel', 'Crypt'],
+  ['/SF/Levels/Procs/Tales/GladesTales', 'GladesofAndurin'],
+  ['/SF/Levels/Procs/Tales/GladesTalesCorrupted', 'GladesofAndurin'],
+  ['/SF/Levels/Procs/Tales/GladesTalesWaveProcLevel', 'GladesofAndurin'],
+  ['/SF/Levels/Procs/Tales/MinesTalesLiberateProcLevel', 'Mines'],
+  ['/SF/Levels/Procs/Tales/NeathunsTalesCocoonsProcLevel', 'Neathuns'],
+  ['/SF/Levels/Procs/Tales/NeathunsTalesCocoonsCouncilProcLevel', 'Neathuns'],
+  ['/SF/Levels/Procs/Tales/NeathunsTalesWaveCombatProcLevel', 'Neathuns'],
+  ['/SF/Levels/Procs/Tales/NeathunsTalesWaveCombatCouncilProcLevel', 'Neathuns'],
+]);
 const LAYOUT = /(\/SF\/Levels\/Procs\/[^\s]+?)\/([A-Za-z0-9+\-]+)\.lp\b/;
 const GENERATED_LAYOUT = /(?:^|\b(?:Sys|Game)\s+\[Info\]:\s*)(\/SF\/Levels\/Procs\/[^\s]+?)\/([A-Za-z0-9+\-]+)\.lp\s*$/;
 const TRANSITION = /STATS (ENTER|EXIT)_LEVEL\s+(\/SF\/Levels\/\S+)/;
+const BUILD_LABEL = /^(?:\s*\d+(?:\.\d+)?\s+)?Sys \[Diag\]: Build Label: (\d{4}(?:\.\d{2}){4})(?:\s|$)/;
 const CLIENT_EVENT_PREFIX = /^(?:\s*\d+(?:\.\d+)?\s+)?(?:(?:Sys|Net|Game)\s+\[Info\]:\s*)?(?=StreamTrigger:|ClientImpl::StreamRegion:|StartStreamedRegion\()/;
 const STREAM_TRIGGER = /^StreamTrigger: (Streaming started|Streaming complete|Destreaming started|Destreaming complete) on level (\/SF\/Levels\/\S+) layer (\d+)\.?\s*$/;
 const CLIENT_STREAM = /^ClientImpl::StreamRegion:\s+(\/SF\/Levels\/Procs\/[^\s,]+\.lp),\s+layer=(\d+)\b/;
@@ -52,10 +69,10 @@ function dungeonSet(levelPath, index = null) {
     const known = Object.values(SETS).find(info => info.key === indexed.key);
     return { set: indexed.set || indexed.key, key: indexed.key, name: known?.name || indexed.set || 'Dungeon' };
   }
-  const set = /\/SF\/Levels\/Procs\/([^/\s]+)/.exec(levelPath)?.[1];
-  if (UNDERCITY_GENERATORS.has(set) || /^\/SF\/Levels\/Procs\/Tales\/UnderCityTales[^/\s]+$/.test(levelPath)
-      || levelPath === '/SF/Levels/Procs/Quest/OrengallPupRescueUCMill') return { set: 'UnderCityMidrath', ...SETS.UnderCityMidrath };
-  if (/^\/SF\/Levels\/Procs\/Tales\/GladesTales(?:Corrupted)?$/.test(levelPath)) return { set: 'GladesofAndurin', ...SETS.GladesofAndurin };
+  const set = GENERATOR_SETS.get(levelPath) || /\/SF\/Levels\/Procs\/([^/\s]+)/.exec(levelPath)?.[1];
+  if (UNDERCITY_GENERATORS.has(set) || /^\/SF\/Levels\/Procs\/Tales\/UnderCityTales[^/\s]+$/.test(levelPath)) {
+    return { set: 'UnderCityMidrath', ...SETS.UnderCityMidrath };
+  }
   return set && SETS[set] ? { set, ...SETS[set] } : null;
 }
 
@@ -105,6 +122,7 @@ class DungeonWatcher {
     this._resetLog(); this._setState({ status: 'unknown', active: false });
   }
   _resetLog() {
+    this._buildLabel = null;
     this._accountId = undefined;
     this._awaitingLogin = false;
     this._nameOnlyLogin = false;
@@ -154,7 +172,8 @@ class DungeonWatcher {
         || (this._state.levelPath === levelPath && (!this._state.layoutCode || !layoutCode || this._state.layoutCode === layoutCode)));
     const instanceId = sameEntry ? this._state.instanceId : this._nextInstanceId();
     this._entryIntent = info.key;
-    this._setState({ status: layoutCode ? 'ready' : 'waiting', active: true, ...info, levelPath, layoutCode, instanceId });
+    this._setState({ status: layoutCode ? 'ready' : 'waiting', active: true, ...info, levelPath, layoutCode, instanceId,
+      ...(this._buildLabel ? { buildLabel: this._buildLabel } : {}) });
   }
   _rememberLayout(levelPath, layoutCode) {
     this._fingerprints.set(levelPath, layoutCode);
@@ -228,6 +247,8 @@ class DungeonWatcher {
   }
   _processLine(line) {
     if (!line) return;
+    const build = BUILD_LABEL.exec(line);
+    if (build) { this._buildLabel = build[1]; return; }
     const login = LOGIN_EVENT.exec(line);
     if (login || LOGOUT.test(line)) {
       const completedLogin = !!login?.[1];

@@ -37,7 +37,7 @@ function wolfCatalog(language = 'en') {
     '/SF/Language/Pets/PetRank4_Loving': language === 'fr' ? 'Aimant' : 'Loving',
     '/SF/Language/Pets/PetRank5_Soulbound': language === 'fr' ? 'Âmes liées' : 'Soulbound',
     '/SF/Language/Quests/OrengallPupName1': 'Ciar', '/SF/Language/Quests/OrengallPupName2': 'Cathal',
-  }, progression: { maxEnergy: 150, maxMaturity: 15, skillThresholds: [600, 2000, 3900, 6300, 9000],
+  }, progression: { maxEnergy: 200, maxMaturity: 15, skillThresholds: [600, 2000, 3900, 6300, 9000],
     bondThresholds: [125000, 421900, 1000000, 1953100], estimated: false, confirmedSkillLevels: 5 } };
 }
 module.exports = { wolfInventory, wolfCatalog, id };

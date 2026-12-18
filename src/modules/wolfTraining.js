@@ -67,10 +67,9 @@ function normalizeProgression(value) {
   const legacy = value.estimated === true && Array.isArray(value.bondThresholds) && value.bondThresholds.length === 0
     && JSON.stringify(value.skillThresholds) === '[600,2000,3829,6156,8896]'
     && (value.confirmedSkillLevels === undefined || value.confirmedSkillLevels === 2);
-  // The older overlay feed carries the previous game's 100-energy definition.
-  // Upgrade only that known progression shape; explicit future/custom data must
-  // retain its own maximum even when it differs from the packaged game snapshot.
-  const legacyEnergy = value.maxEnergy === 100 && value.maxMaturity === 15
+  // Older feeds used 100 or 150 energy. Match the full progression so a
+  // custom curve or a future maximum keeps its own energy scale.
+  const legacyEnergy = (value.maxEnergy === 100 || value.maxEnergy === 150) && value.maxMaturity === 15
     && (legacy || value.estimated !== true
       && JSON.stringify(value.skillThresholds) === JSON.stringify(DEFAULT_PROGRESSION.skillThresholds)
       && JSON.stringify(value.bondThresholds) === JSON.stringify(DEFAULT_PROGRESSION.bondThresholds)

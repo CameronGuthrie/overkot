@@ -67,7 +67,12 @@ Module._load = function(request, parent, isMain) {
   if (request.endsWith('/modules/logWatcher')) return { LogWatcher: class { start() {} } };
   if (request.endsWith('/modules/arenaWatcher')) return { ArenaWatcher: class { start() {} stop() {} } };
   if (request.endsWith('/modules/ancestorWatcher')) return { AncestorWatcher: class { start() {} stop() {} } };
-  if (request.endsWith('/modules/dungeonWatcher')) return { DungeonWatcher: class { start() {} stop() {} getState() { return { active: false }; } } };
+  if (request.endsWith('/modules/dungeonWatcher')) {
+    const { DungeonWatcher } = originalLoad.call(this, request, parent, isMain);
+    return { DungeonWatcher: class extends DungeonWatcher {
+      constructor(options) { super({ ...options, candidates: () => [] }); }
+    } };
+  }
   if (request.endsWith('/modules/groupFinderService')) return new Proxy({}, {
     get: (_target, key) => key === 'getState' ? () => ({ listings: [], requests: [] }) : () => Promise.resolve(false),
   });
@@ -123,6 +128,7 @@ const read = target => execute(target, `(() => {
     bondPoints:root.querySelector('.wolf-bond-points')?.textContent,
     energy:root.querySelector('.wolf-energy-head strong')?.textContent,
     energyMax:root.querySelector('.wolf-energy-track')?.getAttribute('aria-valuemax'),
+    energyNow:root.querySelector('.wolf-energy-track')?.getAttribute('aria-valuenow'),
     energyWidth:parseFloat(root.querySelector('.wolf-energy-fill')?.style.width),
     selectionControls:root.querySelectorAll('.wolf-selection,.wolf-filter,.wolf-equipped,.wolf-card-toggle').length,
     companionPaws:root.querySelectorAll('.wolf-card-head svg.wolf-companion-paw[viewBox="0 0 24 24"]').length,
@@ -151,19 +157,22 @@ app.whenReady().then(async () => {
   assert.equal((await read(ui)).bond, 'Wild'); assert.equal((await read(ui)).bondKnown, 'true');
   assert.equal((await read(ui)).bondHint, '3,481 bond points', 'exact bond points remain available beside the resolved type');
   assert.equal((await read(ui)).bondPoints, '3,481', 'bond points are visible without opening Details');
-  assert.equal((await read(ui)).energy, '95 / 150', 'energy uses the current extracted game maximum');
-  assert.equal((await read(ui)).energyMax, '150', 'accessible energy scale follows the same maximum');
-  assert(Math.abs((await read(ui)).energyWidth - 95 / 150 * 100) < .01, 'energy bar uses the actual cap');
+  assert.equal((await read(ui)).energy, '95 / 200', 'energy uses the current extracted game maximum');
+  assert.equal((await read(ui)).energyMax, '200', 'accessible energy scale follows the same maximum');
+  assert.equal((await read(ui)).energyWidth, 47.5, 'energy bar uses the actual cap');
   assert.equal((await read(ui)).allocated, 2); assert.equal((await read(ui)).trained, 2);
   assert((await read(ui)).progress > 0, 'partial training paws are visible');
   assert.equal((await read(ui)).approximate, undefined, 'all native skill thresholds are verified');
   await fits(ui); await capture(widget, 'wolf-ready');
-  inventory = structuredClone(inventory); inventory.KubrowPets[0].Details.Energy = 120; tracker.update();
-  await until(async () => (await read(ui)).energy === '120 / 150', 'energy above the retired 100 cap remains visible');
+  inventory = structuredClone(inventory); inventory.KubrowPets[0].Details.Energy = 160; tracker.update();
+  await until(async () => (await read(ui)).energy === '160 / 200', 'energy above the retired 150 cap remains visible');
+  assert.equal((await read(ui)).energyNow, '160');
   assert.equal((await read(ui)).energyWidth, 80);
-  const legacyEnergy = wolfCatalog(); legacyEnergy.progression.maxEnergy = 100;
-  setWolfTrainingCatalog(legacyEnergy, 'en'); tracker.update();
-  assert.equal((await execute(ui, 'window.api.getWolfTraining()')).rows[0].maxEnergy, 150, 'an old cached feed cannot restore the retired cap');
+  for (const maxEnergy of [100, 150]) {
+    const legacyEnergy = wolfCatalog(); legacyEnergy.progression.maxEnergy = maxEnergy;
+    setWolfTrainingCatalog(legacyEnergy, 'en'); tracker.update();
+    assert.equal((await execute(ui, 'window.api.getWolfTraining()')).rows[0].maxEnergy, 200, 'an old cached feed cannot restore the retired cap');
+  }
   await capture(widget, 'wolf-current-energy');
   inventory = structuredClone(inventory); inventory.KubrowPets[0].Details.Bond = 125000; tracker.update();
   await until(async () => (await read(ui)).bond === 'Tame', 'native bond rank 2 transition');

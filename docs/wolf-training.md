@@ -21,24 +21,24 @@ Game strings and progression arrive through the content-addressed data feed as `
 The offline energy maximum comes from the installed game's exact
 `WolfCubPetPowerSuit.MaxEnergy` package attribute, projected into
 `src/data/wolf-progression.json` with the game build label and source SHA-256.
-Build `2026.11.18.14.58` specifies 150 energy. The authoring projection reads
-`MaxEnergy` and `MaxMaturity` rather than the pet's current saved energy; identical
-repeated package declarations are accepted, and conflicting declarations fail.
-Regenerate it from a fresh installed-cache extraction using:
+Preludes 17.5 build `2026.12.16.13.47` specifies 200 energy. The authoring
+projection reads `MaxEnergy` and `MaxMaturity` from the game package. It accepts
+repeated declarations when their values agree and rejects conflicting values.
+Run this command on a fresh extraction to regenerate the snapshot.
 
 ```powershell
 node scripts/build-wolf-progression.js --source <formatted_packages.json> --version <versionInfo.json>
 ```
 
-The exact older preview and verified overlay progressions still carrying the
-retired 100-energy maximum are migrated to this snapshot, including offline
-caches. Other explicit progression curves and future maxima remain authoritative.
+The widget applies the current maximum to older preview and verified catalogues
+with the known 100 or 150 energy limits, including offline caches. Custom
+progression curves and future maxima remain authoritative.
 The saved pet energy is never rewritten, and the number, bar and accessible
 progress scale all use the same resolved maximum.
 
 Progression carries `estimated` and `confirmedSkillLevels`. The verified offline skill curve is `[600, 2000, 3900, 6300, 9000]`. Bond transitions are `[125000, 421900, 1000000, 1953100]`, for Tame, Loyal, Loving and Soulbound; Wild is the initial display type. The localized type and exact saved points appear beside energy. The exact first-preview estimated curve migrates automatically, including in offline caches; other explicitly estimated catalogues retain their approximation note and `≈` markers. A future catalogue can replace the curves without an app release. Missing catalogue labels use readable English labels; an unknown companion name uses a generic wolf-cub label.
 
-The current `/SF/Types/Game/Pets/OmenWolfs/WolfCubPetPowerSuit` package supplies energy 150, maturity 15, five paws per stat, skill base 50 / exponent 1.65 and bond base 25 / exponent 3. Native code verifies the placement of the base inside the exponent and rounding to the nearest 100 points:
+The current `/SF/Types/Game/Pets/OmenWolfs/WolfCubPetPowerSuit` package retains maturity 15, five paws per stat, skill base 50 / exponent 1.65 and bond base 25 / exponent 3. Native code raises the product of the base and level to the given power and rounds to the nearest 100 points.
 
 ```text
 threshold(level) = floor(((base × level) ^ exponent) × 0.01 + 0.5) × 100
@@ -57,6 +57,6 @@ Bond level 1 has a 15,600-point threshold, and the first named type is Wild. The
 
 ## Verification
 
-Run `node --test test/wolfTraining.test.js` for save parsing, interpolation, localization, allocation, catalog validation and session lifecycle checks.
+Run `node --test test/wolfProgression.test.js test/wolfTraining.test.js` for energy projection, cache migration, save parsing, interpolation, localization, allocation, catalog validation and session lifecycle checks.
 
 Run `node scripts/check-wolf-training.js --source` for an offline Electron check using synthetic inventory. After building the portable/unpacked runtime, run the same script with `--packaged` to exercise the packaged renderer, preload bridge and Chromium runtime. The checks write screenshots and an isolated app profile beneath `App/output`; they do not connect to the game or change the normal app profile.

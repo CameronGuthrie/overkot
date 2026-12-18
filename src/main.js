@@ -472,7 +472,7 @@ const playerTracking = new PlayerTracking({
   canShowAnonymousOverworld: processStartMs => dungeonWatcher?.canUseAreaWithoutAccount(processStartMs) === true,
   getAnonymousDungeonVisit: processStartMs => dungeonWatcher?.getAnonymousDungeonVisit(processStartMs) ?? null,
   isPlayerAreaCurrent: processStartMs => dungeonWatcher?.isPlayerAreaCurrent(processStartMs) === true,
-  getVersion: () => dataManager.getInfo().version,
+  getVersion: () => dungeonMap.getVersion(dungeonWatcher?.getState()),
   getLayoutSnapshot: state => dungeonMap.getLayoutSnapshot(state),
   getScene: state => dungeonMap.getSnapshot(state),
   getNames: getCollectionNames,
@@ -3634,7 +3634,7 @@ async function startBackgroundLoop() {
     },
   });
   arenaPresence = new ArenaPresence({ arenaWatcher, dungeonMap, getState: () => dungeonWatcher.getState(),
-    getVersion: () => dataManager.getInfo().version });
+    getVersion: () => dungeonMap.getVersion(dungeonWatcher.getState()) });
   arenaPresence.start();
   app.on('will-quit', () => { arenaPresence?.stop(); arenaWatcher?.stop(); dungeonWatcher?.stop(); });
   // Outer loop: wait for game, scan, poll – restart on disconnect

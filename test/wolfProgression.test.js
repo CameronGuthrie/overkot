@@ -4,13 +4,13 @@ const assert = require('node:assert/strict');
 const { WOLF_TYPE, projectWolfProgression, packageNumber } = require('../scripts/build-wolf-progression');
 const snapshot = require('../src/data/wolf-progression.json');
 const { DEFAULT_PROGRESSION } = require('../src/modules/wolfTraining');
-const source = { buildLabel: '2026.11.18.14.58', sha256: 'a'.repeat(64) };
+const source = { buildLabel: '2026.12.16.13.47', sha256: 'a'.repeat(64) };
 
 test('wolf caps project exact game package attributes with retained build provenance', () => {
-  const result = projectWolfProgression({ [WOLF_TYPE]: { attributes: { MaxEnergy: [150, 150], MaxMaturity: 15,
+  const result = projectWolfProgression({ [WOLF_TYPE]: { attributes: { MaxEnergy: [200, 200], MaxMaturity: 15,
     DefaultPetStats: { Energy: 85 }, InternalField: 'not shipped' } },
   '/SF/Types/Game/Pets/OtherPet': { attributes: { MaxEnergy: 900 } } }, source);
-  assert.deepEqual(result, { schema: 1, source: { ...source, package: WOLF_TYPE }, maxEnergy: 150, maxMaturity: 15 });
+  assert.deepEqual(result, { schema: 1, source: { ...source, package: WOLF_TYPE }, maxEnergy: 200, maxMaturity: 15 });
   assert.equal(packageNumber(175), 175, 'new game values are read instead of a fixed cap');
   assert.equal(DEFAULT_PROGRESSION.maxEnergy, snapshot.maxEnergy);
   assert.equal(DEFAULT_PROGRESSION.maxMaturity, snapshot.maxMaturity);

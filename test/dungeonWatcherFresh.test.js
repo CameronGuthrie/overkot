@@ -65,6 +65,28 @@ test('fresh log appends resolve every successive captured visit and re-entry', t
   }
 });
 
+test('Preludes 17.5 aliases select the exact generated level before the index is cached', () => {
+  const aliases = {
+    underCityMidrath: ['UnderCityPortCity', 'Quest/UnderCityDemo', 'Quest/UnderCityGarrenTotem'],
+    crypt: ['Tales/CryptTalesWaveProcLevel'],
+    gladesofAndurin: ['Tales/GladesTalesWaveProcLevel'],
+    mines: ['Tales/MinesTalesLiberateProcLevel'],
+    neathuns: ['Tales/NeathunsTalesCocoonsProcLevel', 'Tales/NeathunsTalesCocoonsCouncilProcLevel',
+      'Tales/NeathunsTalesWaveCombatProcLevel', 'Tales/NeathunsTalesWaveCombatCouncilProcLevel'],
+  };
+  for (const [key, paths] of Object.entries(aliases)) for (const generator of paths) {
+    const watcher = new DungeonWatcher();
+    const level = `/SF/Levels/Procs/${generator}`;
+    watcher._processLine(`Sys [Info]: ${level}/Fresh.lp`);
+    assert.equal(watcher.getState().active, false, 'a prefetch alone cannot select a map');
+    watcher._processLine(`STATS ENTER_LEVEL ${level}`);
+    const state = watcher.getState();
+    assert.deepEqual([state.key, state.levelPath, state.layoutCode], [key, level, 'Fresh'], generator);
+    watcher._processLine(`STATS ENTER_LEVEL ${level}Unknown/Other.lp`);
+    assert.equal(watcher.getState().active, false, 'similar generator names are not aliases');
+  }
+});
+
 // Non-host clients can finish a server-streamed region without STATS ENTER_LEVEL.
 const clientLevel = '/SF/Levels/Procs/Tales/UnderCityTalesCliffCave';
 const clientCode = 'KVBWICMyI6if0gEOAcA';

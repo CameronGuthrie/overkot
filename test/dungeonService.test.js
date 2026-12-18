@@ -49,6 +49,74 @@ test('an offline metadata upgrade returns no rooms without repeated forced reque
   assert.equal(forced, 1);
 });
 
+test('a supported but outdated table gets one shared update check after decode failure', async () => {
+  const stale = { ...table, components: table.components.slice(0, -1) };
+  let version = 'before', forced = 0;
+  const service = new DungeonMap({ dataManager: {
+    getInfo: () => ({ version }), ensureAsset: async () => {},
+    checkForUpdates: async options => { if (options?.force) { forced++; version = 'after'; } },
+    readJSON: key => key.endsWith('/layouts.json') ? { layouts: [version === 'before' ? stale : table] }
+      : key.endsWith('/rooms.json') ? document : null,
+  } });
+  const [scene, layout] = await Promise.all([service.getSnapshot(state('KhGCACHMpRNZ3fAghiCAAQjA')),
+    service.getLayoutSnapshot(state('ShGaIa5IZlKJq676AAGIIAhAEYA'))]);
+  assert.equal(forced, 1);
+  assert.deepEqual([scene.version, scene.mode, scene.rooms.length], ['after', 'placed', 8]);
+  assert.deepEqual([layout.version, layout.status, layout.rooms.length], ['after', 'ready', 9]);
+});
+
+test('a verified offline fallback never pins a stale layout or outlines under the current manifest', async () => {
+  const visit = state('KhGCACHMpRNZ3fAghiCAAQjA');
+  const layoutKey = 'dungeons/underCityMidrath/layouts.json', roomKey = 'dungeons/underCityMidrath/rooms.json';
+  const files = { [layoutKey]: { sha256: 'previous' }, [roomKey]: { sha256: 'old-geometry' } };
+  const expected = { [layoutKey]: { sha256: 'current' }, [roomKey]: { sha256: 'new-geometry' } };
+  const previous = { ...table, spawns: [{ ...table.spawns[0], room: 'PreviousEntrance' }] };
+  const manager = {
+    state: { files }, manifest: { files: expected },
+    getInfo: () => ({ version: 'unchanged' }), checkForUpdates: async () => {},
+    ensureAsset: async key => files[key]?.sha256,
+    isCurrentAsset: (key, file) => expected[key]?.sha256 === file,
+    readJSON(key) {
+      if (key === layoutKey) return { layouts: [files[key] === expected[key] ? table : previous] };
+      if (key === roomKey && files[key] === expected[key]) return document;
+      if (key === roomKey) return { rooms: [...document.rooms, previous.spawns[0]].map(({ room }) =>
+        ({ room, outline: [{ points: [[0, 0], [2, 2]] }] })) };
+      return null;
+    },
+  };
+  const service = new DungeonMap({ dataManager: manager });
+  const old = await service.getSnapshot(visit);
+  assert.equal(old.rooms[0].room, 'PreviousEntrance');
+  assert.equal(old.version, service.getVersion(visit));
+  assert.deepEqual(old.missingRooms, []);
+  files[layoutKey] = expected[layoutKey];
+  const upgraded = await service.getLayoutSnapshot(visit);
+  assert.notEqual(upgraded.version, old.version);
+  assert.equal(upgraded.rooms[0].room, table.spawns[0].room);
+  const partial = await service.getSnapshot(visit);
+  assert.equal(partial.rooms[0].room, table.spawns[0].room);
+  assert.deepEqual(partial.rooms[0].outline[0].points[1], [2, 2]);
+  files[roomKey] = expected[roomKey];
+  const current = await service.getSnapshot(visit);
+  assert.equal(current.version, 'unchanged');
+  assert.deepEqual(current.rooms[0].outline[0].points[1], [10, 0]);
+});
+
+test('a retired room object refreshes the graph before current outlines are drawn', async () => {
+  const previous = { ...table, spawns: [{ ...table.spawns[0], room: 'PreviousEntrance' }] };
+  let version = 'previous';
+  const service = new DungeonMap({ dataManager: {
+    getInfo: () => ({ version }), checkForUpdates: async () => {},
+    ensureAsset: async key => { if (key.endsWith('/rooms.json')) version = 'current'; },
+    readJSON: key => key.endsWith('/layouts.json') ? { layouts: [version === 'previous' ? previous : table] }
+      : key.endsWith('/rooms.json') ? document : null,
+  } });
+  const scene = await service.getSnapshot(state('KhGCACHMpRNZ3fAghiCAAQjA'));
+  assert.equal(scene.version, 'current');
+  assert.equal(scene.rooms[0].room, table.spawns[0].room);
+  assert.deepEqual(scene.missingRooms, []);
+});
+
 test('every generator can upgrade a legacy table and resolve a fresh instance', async () => {
   for (const [freshTable, key, code, expectedCount] of [
     [cliffTown, 'underCityMidrath', 'ShF45xiBqkiijMpxNZ2XU-QAGIIQACEAABGA', 13],

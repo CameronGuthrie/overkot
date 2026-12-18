@@ -13,7 +13,7 @@ test('projects every wolf with separate trained, fractional and allocated paw va
   const [active, resting] = snapshot.rows;
   assert.equal(active.name, 'Ciar'); assert.equal(active.temperament, 'Clever'); assert.equal(active.equipped, true);
   assert.equal(resting.equipped, false); assert.equal(resting.needsRest, true); assert.equal(resting.restDate, 1789781861000);
-  assert.equal(active.energy, 95); assert.equal(active.maxEnergy, 150);
+  assert.equal(active.energy, 95); assert.equal(active.maxEnergy, 200);
   assert.deepEqual(active.stats.map(row => [row.key, row.level, row.allocated]),
     [['guard', 0, 0], ['speed', 1, 1], ['stamina', 0, 0], ['search', 1, 0], ['support', 2, 1]]);
   assert.equal(active.stats[0].progress, .25);
@@ -103,23 +103,37 @@ test('a cached first-preview catalogue upgrades offline while keeping its locali
   assert.deepEqual(snapshot.progression.skillThresholds, [600, 2000, 3900, 6300, 9000]);
   assert.equal(snapshot.progression.estimated, false);
   assert.equal(snapshot.rows[0].stats[0].label, 'Cran');
-  assert.equal(snapshot.rows[0].maxEnergy, 150, 'old preview caps use the current extracted game maximum');
+  assert.equal(snapshot.rows[0].maxEnergy, 200, 'old preview caps use the current extracted game maximum');
   const unrelated = structuredClone(legacy); unrelated.progression.skillThresholds[4] = 9000;
   assert.equal(normalizeProgression(unrelated.progression).estimated, true);
   assert.deepEqual(normalizeProgression(unrelated.progression).bondThresholds, [], 'future unknown curves are not overwritten');
 });
 
-test('the previous verified feed upgrades energy from the game snapshot without replacing custom curves', () => {
-  const old = wolfCatalog('fr'); old.progression.maxEnergy = 100;
-  const snapshot = inventoryWolves(wolfInventory(), old);
-  assert.equal(snapshot.rows[0].maxEnergy, 150);
-  assert.equal(snapshot.rows[0].energy, 95, 'saved energy is not rewritten');
-  assert.equal(snapshot.rows[0].stats[0].label, 'Cran');
-  const changed = structuredClone(old); changed.progression.skillThresholds = [100, 500];
-  assert.equal(normalizeProgression(changed.progression).maxEnergy, 100, 'unrecognised explicit progression stays authoritative');
-  const future = structuredClone(old); future.progression.maxEnergy = 180;
-  assert.equal(inventoryWolves(wolfInventory(), future).rows[0].maxEnergy, 180);
-  assert.equal(inventoryWolves(wolfInventory()).rows[0].maxEnergy, 150, 'offline startup uses the extracted package');
+test('Preludes 17.5 uses 200 energy offline and upgrades both earlier verified feeds', () => {
+  const inventory = wolfInventory();
+  inventory.KubrowPets[0].Details.Energy = 175;
+  assert.equal(inventoryWolves(inventory).rows[0].maxEnergy, 200);
+  for (const maxEnergy of [100, 150]) {
+    const old = wolfCatalog('fr'); old.progression.maxEnergy = maxEnergy;
+    const snapshot = inventoryWolves(inventory, old);
+    assert.equal(snapshot.rows[0].maxEnergy, 200);
+    assert.equal(snapshot.rows[0].energy, 175, 'saved energy is not rewritten');
+    assert.equal(snapshot.rows[0].stats[0].label, 'Cran');
+    assert.equal(old.progression.maxEnergy, maxEnergy, 'cached catalogue stays intact');
+  }
+});
+
+test('custom wolf curves and future energy maxima remain authoritative', () => {
+  for (const maxEnergy of [100, 150]) {
+    for (const change of [{ skillThresholds: [100, 500] }, { bondThresholds: [30] },
+      { maxMaturity: 16 }, { estimated: true }]) {
+      const catalog = wolfCatalog();
+      Object.assign(catalog.progression, { maxEnergy }, change);
+      assert.equal(inventoryWolves(wolfInventory(), catalog).rows[0].maxEnergy, maxEnergy);
+    }
+  }
+  const future = wolfCatalog(); future.progression.maxEnergy = 250;
+  assert.equal(inventoryWolves(wolfInventory(), future).rows[0].maxEnergy, 250);
 });
 
 test('catalog validation rejects unsafe labels and invalid curves before replacing data', () => {

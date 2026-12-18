@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "source": {
-    "buildLabel": "2026.11.18.14.58",
-    "sha256": "e15b0ca80aeaec4828ba40dc11607d4c274ccef18fd2bf9db62ef303ddcfe13e",
+    "buildLabel": "2026.12.16.13.47",
+    "sha256": "474ecf4f51921c8079c581aa70e1d39b8ae63c1c10ea2da7a4d6d38ed9515b5c",
     "package": "/SF/Types/Game/Pets/OmenWolfs/WolfCubPetPowerSuit"
   },
-  "maxEnergy": 150,
+  "maxEnergy": 200,
   "maxMaturity": 15
 }

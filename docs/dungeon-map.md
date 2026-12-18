@@ -58,11 +58,19 @@ The v2 content-addressed feed provides `dungeons/index.json`, plus
 outlines let the renderer color floors, boundaries and background separately.
 The desktop does not need to download the pipeline's raster room images.
 
-The index resolves all 47 current generator paths, including Undercity, Tales
-and quest aliases whose paths differ from their room set. Missing or legacy
-layout tables trigger one shared early manifest check per set and feed version.
-Offline clients show an empty status view without repeating forced checks;
-retry and normal data updates can recover the map.
+The watcher recognizes all 66 dungeon generator paths checked in Preludes 17.5,
+including Tales and quest aliases, before the index is cached. Drawing a route
+still requires its generator table and room outlines. Missing, incompatible or
+undecodable tables trigger one shared early manifest check per set and feed
+version. A verified older download remains usable offline. Its layout and
+outlines can be replaced on retry even if the manifest version stays the same.
+
+The game build label in EE.log distinguishes old visits from Preludes 17.5
+visits. When the feed still has the earlier tables, Overkot removes the
+retired spawn in the corrupted Glades Tale, uses the two new exits in both
+Neath'uns Cocoons Tales, and corrects the west door height in every Undercity
+greenhouse entry. The map, player placement and Arena Finder use the same
+corrected room list. Already updated tables pass through unchanged.
 
 The watcher processes both existing logs and fresh appended lines, buffers
 partial lines, and handles rotation, multiplayer entry, exits, logout and game
@@ -81,7 +89,7 @@ current position.
 
 ## Validation
 
-Run `node --test test/dungeonLayout.test.js test/dungeonMap.test.js test/dungeonService.test.js test/dungeonWatcherFresh.test.js test/minimap.test.js`
+Run `node --test test/dungeonLayout.test.js test/dungeonLayoutCompatibility.test.js test/dungeonMap.test.js test/dungeonService.test.js test/dungeonWatcherFresh.test.js test/minimap.test.js`
 for captured routes, exact doorway placement, input rejection, legacy feed
 upgrades, incremental log polling, re-entry and minimap regressions.
 
