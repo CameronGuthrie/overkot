@@ -118,7 +118,14 @@ account. If Settings says it is waiting for the current area, check the
 **Game log · EE.log** path under **Settings → Game files**.
 
 The map shows the first verified position before collecting nearby room and
-item data. A completed search that finds no unique avatar retries after
+item data. While walking a large region, the reader continues to sample the
+player at roughly 100 ms intervals. Only completed room observations accompany
+these samples, with their original timestamps. The reader checks the avatar
+again before publishing the next set of rooms and items. On Windows build
+`2026.12.17.16.37`, live validation in Midrath confirmed movement, facing
+changes and nearby weapon tracking.
+
+A completed search that finds no unique avatar retries after
 one second. Consecutive misses back off to a maximum ten-second pause between
 searches. Once acquired, the helper reads small live transform samples instead
 of repeating the scan. It requests query/read access only and performs no writes or injection.

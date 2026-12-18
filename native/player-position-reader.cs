@@ -166,7 +166,7 @@ internal static partial class PlayerPositionReader
         public long DropType, DropVtable, StoreItemType, StoreItemVtable, WeaponType, AtomTable;
         public long ResourceManager;
         public WorldDropShiny ShinyProfile;
-        public int StoreReferenceOffset, StoreWeaponOffset;
+        public int StoreReferenceOffset, StoreWeaponOffset, WeaponManifestOffset;
         public bool DropsSupported, PickupVisibilitySupported, PickupTakenSupported;
 
         public static ImageProfile Headers(byte[] headers, long moduleBase, int size)
@@ -317,20 +317,27 @@ internal static partial class PlayerPositionReader
                 store = NamedType("SFWeaponStoreItem"), weapon = NamedType("SFWeapon");
             if (drop == null || pickup == null || store == null || weapon == null || drop.Parent != pickup.Type) return;
             long dropVtable = FactoryVtable(drop), storeVtable = FactoryVtable(store);
-            if (dropVtable == 0 || storeVtable == 0 || !IsData(dropVtable + 0x5b0)) return;
-            long generator = Pointer(dropVtable + 0x5b0);
-            if (!IsCode(generator) || !IsCode(generator + 0x140)) return;
-            int referenceOffset = 0, weaponOffset = 0, start = (int)(generator - Base);
+            if (dropVtable == 0 || storeVtable == 0) return;
+            int generatorSlot = 0, referenceOffset = 0, weaponOffset = 0;
             // The pickup's own item-info generator dereferences its StoreItem
-            // reference and reads that instance's weapon type. Recover the field
-            // displacements from those instructions, rather than asset names.
-            for (int i = start; i < start + 0x50; i++)
-                if (Match(i, 0x48, 0x8b, 0x81) && Match(i + 7, 0x48, 0x8b, 0x10, 0x48, 0x85, 0xd2, 0x0f, 0x84) &&
-                    Match(i + 19, 0x48, 0x8b, 0x52))
-                {
-                    if (referenceOffset != 0) return;
-                    referenceOffset = BitConverter.ToInt32(Bytes, i + 3); weaponOffset = Bytes[i + 22];
-                }
+            // reference and reads that instance's weapon type. The December
+            // update moved the availability predicate into the old generator
+            // slot. Require exactly one match across the two known layouts.
+            foreach (int slot in new int[] { 0x5b0, 0x5c8 })
+            {
+                if (!IsData(dropVtable + slot + 7)) continue;
+                long generator = Pointer(dropVtable + slot);
+                if (!IsCode(generator) || !IsCode(generator + 0x140)) continue;
+                int start = (int)(generator - Base);
+                for (int i = start; i < start + 0x50; i++)
+                    if (Match(i, 0x48, 0x8b, 0x81) && Match(i + 7, 0x48, 0x8b, 0x10, 0x48, 0x85, 0xd2, 0x0f, 0x84) &&
+                        Match(i + 19, 0x48, 0x8b, 0x52))
+                    {
+                        if (generatorSlot != 0) return;
+                        generatorSlot = slot;
+                        referenceOffset = BitConverter.ToInt32(Bytes, i + 3); weaponOffset = Bytes[i + 22];
+                    }
+            }
             if (referenceOffset < 0x300 || referenceOffset > 0x2000 || (referenceOffset & 7) != 0 || weaponOffset < 0x10 || (weaponOffset & 7) != 0) return;
             long nameFunction = drop.NameFunction;
             if (!IsCode(nameFunction) || !IsCode(nameFunction + 0x24)) return;
@@ -348,44 +355,50 @@ internal static partial class PlayerPositionReader
                     table = candidate;
                 }
             if (table == 0) return;
-            PickupVisibilitySupported = SupportsPickupVisibility(dropVtable);
-            PickupTakenSupported = SupportsPickupTaken(dropVtable);
+            bool shifted = generatorSlot == 0x5c8;
+            PickupVisibilitySupported = SupportsPickupVisibility(dropVtable, shifted ? 0x2e0 : 0x2d0);
+            PickupTakenSupported = SupportsPickupTaken(dropVtable, shifted);
             DropType = drop.Type; DropVtable = dropVtable; StoreItemType = store.Type;
             StoreItemVtable = storeVtable; WeaponType = weapon.Type; AtomTable = table;
             StoreReferenceOffset = referenceOffset; StoreWeaponOffset = weaponOffset;
             DropsSupported = true;
-            if (WorldDropShiny.TryCreate(Bytes, Base, RegionVtable, DropVtable, out ShinyProfile))
+            if (WorldDropShiny.TryCreate(Bytes, Base, RegionVtable, DropVtable, generatorSlot, out ShinyProfile))
+            {
                 ResourceManager = ShinyProfile.ResourceManager;
+                WeaponManifestOffset = ShinyProfile.ManifestOffset;
+            }
         }
 
-        bool SupportsPickupVisibility(long vtable)
+        bool SupportsPickupVisibility(long vtable, int requestedSlot)
         {
             // PickUp.Hide and PickUp.Show use these inherited visibility setters.
             // Check the write to the requested byte, the local flag comparison
             // and dispatch, then the local flag update in the second setter.
-            long requested = Pointer(vtable + 0x2d0), effective = Pointer(vtable + 0x2d8);
+            int effectiveSlot = requestedSlot + 8;
+            long requested = Pointer(vtable + requestedSlot), effective = Pointer(vtable + effectiveSlot);
             if (!IsCode(requested) || !IsCode(requested + 0xd8) ||
                 !IsCode(effective) || !IsCode(effective + 0x2b)) return false;
             int first = (int)(requested - Base), second = (int)(effective - Base);
             return Match(first + 0x40, 0x40, 0x88, 0xbb, 0xe9, 0x02, 0x00, 0x00) &&
                 Match(first + 0xa5, 0x0f, 0xb6, 0x83, 0xf0, 0x02, 0x00, 0x00, 0xc0, 0xe8, 0x04, 0x24, 0x01, 0x3a, 0x01) &&
-                Match(first + 0xd2, 0x48, 0xff, 0xa0, 0xd8, 0x02, 0x00, 0x00) &&
+                Match(first + 0xd2, 0x48, 0xff, 0xa0) && BitConverter.ToInt32(Bytes, first + 0xd5) == effectiveSlot &&
                 Match(second + 0x15, 0x80, 0xa1, 0xf0, 0x02, 0x00, 0x00, 0xef, 0x0f, 0xb6, 0xc2, 0xc0, 0xe0, 0x04,
                     0x33, 0xdb, 0x08, 0x81, 0xf0, 0x02, 0x00, 0x00);
         }
 
-        bool SupportsPickupTaken(long vtable)
+        bool SupportsPickupTaken(long vtable, bool shifted)
         {
             // OnItemTaken dispatches to the weapon's take handler. Require its
             // write of true to agree with the field tested by the pickup predicate.
-            long take = Pointer(vtable + 0x570), available = Pointer(vtable + 0x598);
-            if (!IsCode(available) || !IsCode(available + 0x17) || !IsCode(take) || !IsCode(take + 0x40c)) return false;
+            long take = Pointer(vtable + (shifted ? 0x588 : 0x570)), available = Pointer(vtable + (shifted ? 0x5b0 : 0x598));
+            long dispatch = take + (shifted ? 0x3f0 : 0x3ed);
+            if (!IsCode(available) || !IsCode(available + 0x17) || !IsCode(take) || !IsCode(dispatch + 0x1f)) return false;
             if (!Match((int)(available - Base), 0x80, 0xb9, 0x48, 0x07, 0, 0, 0, 0x75, 0x0c, 0x80, 0xb9, 0x50, 0x07, 0, 0, 0,
                 0x75, 0x03, 0xb0, 1, 0xc3, 0x32, 0xc0, 0xc3)) return false;
-            int handler = (int)(take - Base);
-            if (!Match(handler + 0x3ed, 0xff, 0x90, 0xb8, 0x09, 0, 0, 0x84, 0xc0, 0x74, 0x16,
+            int handler = (int)(dispatch - Base);
+            if (!Match(handler, 0xff, 0x90, (byte)(shifted ? 0xe8 : 0xb8), 0x09, 0, 0, 0x84, 0xc0, 0x74, 0x16,
                 0x49, 0x8d, 0x8e, 0x28, 0x07, 0, 0, 0xc6, 0x44, 0x24, 0x50, 1, 0x48, 0x8d, 0x54, 0x24, 0x50, 0xe8)) return false;
-            long setter = take + 0x40d + BitConverter.ToInt32(Bytes, handler + 0x409);
+            long setter = dispatch + 0x20 + BitConverter.ToInt32(Bytes, handler + 0x1c);
             return IsCode(setter) && IsCode(setter + 0x24) &&
                 Match((int)(setter - Base) + 6, 0x0f, 0xb6, 0x41, 0x20, 0x48, 0x8b, 0xf2, 0x44, 0x0f, 0xb6, 0x02, 0x41, 0x3a, 0xc0) &&
                 Match((int)(setter - Base) + 0x21, 0x44, 0x88, 0x41, 0x20);
@@ -433,11 +446,14 @@ internal static partial class PlayerPositionReader
         ImageProfile profile;
         readonly Stopwatch frameClock = Stopwatch.StartNew();
         long frameContext, frameRegion, frameTable, nextFramesAt, framesTimestamp;
+        long nextPoseAt;
+        public Action<Pose> LivePose;
         List<float[]> frames = new List<float[]>();
         Dictionary<long, string> dropIds = new Dictionary<long, string>();
         sealed class ResourceReference { public long Handle, Instance, Row; }
         sealed class ResourceSnapshot
         {
+            public long Table;
             public uint Bytes;
             public List<ResourceReference> References = new List<ResourceReference>();
         }
@@ -628,18 +644,46 @@ internal static partial class PlayerPositionReader
         public bool TryPose(long player, out Pose pose, bool includeWorldData)
         {
             pose = null;
-            return HasPlayerHeader(player) && TryPoseFromHeader(player, out pose, includeWorldData);
+            long avatar;
+            if (!HasPlayerHeader(player) || !TryPoseFromHeader(player, out pose, out avatar)) return false;
+            if (!includeWorldData) return true;
+            var previousFrames = frames;
+            ReadDungeonFrames(avatar, player);
+            // A busy region may take several pose intervals to walk. Do not
+            // timestamp the old transform as fresh, or attach its owner's
+            // world data to a replacement avatar.
+            if (frames != previousFrames)
+            {
+                long current;
+                if (!HasPlayerHeader(player) || !TryPoseFromHeader(player, out pose, out current) || current != avatar)
+                {
+                    pose = null; ClearDungeonFrames(); return false;
+                }
+            }
+            pose.DungeonFrames = frames;
+            pose.DungeonFramesTimestamp = framesTimestamp;
+            return true;
         }
 
-        bool TryPoseFromHeader(long player, out Pose pose, bool includeWorldData)
+        public void PublishLivePose(Pose pose)
         {
-            pose = null;
+            long now = frameClock.ElapsedMilliseconds;
+            if (LivePose == null || now < nextPoseAt) return;
+            nextPoseAt = now + 100;
+            LivePose(pose);
+        }
+
+        public int PoseDelay { get { return (int)Math.Max(1, nextPoseAt - frameClock.ElapsedMilliseconds); } }
+
+        bool TryPoseFromHeader(long player, out Pose pose, out long avatar)
+        {
+            pose = null; avatar = 0;
             long avatarField = player + 0x148;
             if (!DynamicReadable(avatarField, 8)) return false;
             long avatarHandle = Pointer(avatarField);
             if (!Readable(avatarHandle, 8, false)) return false;
             DynamicAvatarHandles++;
-            long avatar = Pointer(avatarHandle);
+            avatar = Pointer(avatarHandle);
             if (!DynamicReadable(avatar, 0xf0) || !ObjectVtable(avatar)) return false;
             DynamicAvatars++;
             // The native teleport path uses the world matrix at +A0 and compares
@@ -664,15 +708,13 @@ internal static partial class PlayerPositionReader
                 double norm = Dot(quaternion, 0, quaternion, 0, 4);
                 if (norm < 0.98 || norm > 1.02) quaternion = null;
             }
-            if (includeWorldData) ReadDungeonFrames(avatar);
             pose = new Pose { Position = position, Quaternion = quaternion, Forward = forward,
                 CameraForward = new float[] { view[2], view[6], view[10] }, AvatarVtableRva = Pointer(avatar) - ModuleBase,
                 Heading = heading,
                 LocalPosition = Probe ? Floats(avatar + 0x70, 3) : null,
                 // A streaming request's input placement is not the final generated
                 // layout frame. Only the loaded LevelInfo frames anchor the map.
-                DungeonRoots = new List<DungeonRoot>(), DungeonFrames = includeWorldData ? frames : null,
-                DungeonFramesTimestamp = includeWorldData ? framesTimestamp : 0 };
+                DungeonRoots = new List<DungeonRoot>() };
             return true;
         }
 
@@ -771,6 +813,18 @@ internal static partial class PlayerPositionReader
             if (profile.ResourceManager == 0 || !Readable(type, 0x38, false)) return 0;
             long now = frameClock.ElapsedMilliseconds, retry;
             if (resourceRetryAt.TryGetValue(type, out retry) && now < retry) return 0;
+            // A weak reference can expire during a walk. Start over once with
+            // a new snapshot, never combining evidence from separate attempts.
+            bool changed;
+            long result = ReadLoadedResource(type, out changed);
+            if (!changed) return result;
+            resourceCache.Remove(type);
+            return ReadLoadedResource(type, out changed);
+        }
+
+        long ReadLoadedResource(long type, out bool changed)
+        {
+            changed = false;
             // The resource manager's native creation path records weak handles
             // alongside their exact type in a 16-byte owned vector. Resolve only
             // already loaded objects; never invoke its loader or scan the heap.
@@ -784,7 +838,10 @@ internal static partial class PlayerPositionReader
                 if (resourceCache.Count >= 256) resourceCache.Clear();
                 resourceCache[type] = cached = new ResourceSnapshot();
             }
-            if (bytes < cached.Bytes) { cached.Bytes = 0; cached.References.Clear(); }
+            if (table != cached.Table || bytes < cached.Bytes)
+            {
+                cached.Table = table; cached.Bytes = 0; cached.References.Clear();
+            }
             for (int index = cached.References.Count - 1; index >= 0; index--)
             {
                 ResourceReference reference = cached.References[index];
@@ -801,7 +858,8 @@ internal static partial class PlayerPositionReader
             for (long offset = cached.Bytes; offset < bytes; offset += chunk.Length)
             {
                 int count = (int)Math.Min(chunk.Length, bytes - offset);
-                if (!Read(table + offset, chunk, count) || Pointer(profile.ResourceManager + 0x80) != table) return 0;
+                if (!Read(table + offset, chunk, count)) return 0;
+                if (Pointer(profile.ResourceManager + 0x80) != table) { changed = true; return 0; }
                 for (int index = 0; index < count; index += 16)
                 {
                     if (BitConverter.ToInt64(chunk, index + 8) != type) continue;
@@ -823,38 +881,42 @@ internal static partial class PlayerPositionReader
                     long candidate = handlePage != null && (handle & 4095) <= 4088
                         ? BitConverter.ToInt64(handlePage, (int)(handle & 4095)) : Pointer(handle);
                     if (!DynamicReadable(candidate, 0x30) || !ObjectVtable(candidate) || Pointer(candidate + 8) != type) continue;
-                    if (Pointer(handle) != candidate || Pointer(profile.ResourceManager + 0x80) != table) return 0;
+                    if (Pointer(handle) != candidate || Pointer(profile.ResourceManager + 0x80) != table) { changed = true; return 0; }
                     if (instances.Add(candidate)) cached.References.Add(new ResourceReference { Handle = handle, Instance = candidate, Row = offset + index });
-                    if (cached.References.Count > 128) { resourceCache.Remove(type); return 0; }
+                    // A single loaded weapon can have over 128 simultaneous
+                    // instances in Midrath. Bound the work without truncating it.
+                    if (cached.References.Count > 256) { resourceCache.Remove(type); return 0; }
                 }
             }
-            if (Pointer(profile.ResourceManager + 0x80) != table || UInt32(profile.ResourceManager + 0x88) < bytes) return 0;
+            if (Pointer(profile.ResourceManager + 0x80) != table || UInt32(profile.ResourceManager + 0x88) < bytes) { changed = true; return 0; }
             cached.Bytes = bytes;
             if (cached.References.Count > 0)
             {
                 long first = cached.References[0].Instance, vtable = Pointer(first);
                 bool weapon = IsNativeType(type, profile.WeaponType);
-                byte[] properties = weapon ? new byte[0x1d00] : null;
+                int manifest = profile.WeaponManifestOffset;
+                byte[] properties = weapon ? new byte[manifest + 8] : null;
                 if (weapon && !Read(first, properties, properties.Length)) return 0;
                 foreach (ResourceReference reference in cached.References)
                 {
-                    if (Pointer(reference.Handle) != reference.Instance || Pointer(reference.Instance) != vtable || Pointer(reference.Instance + 8) != type) return 0;
+                    if (Pointer(reference.Handle) != reference.Instance || Pointer(reference.Instance + 8) != type) { changed = true; return 0; }
+                    if (Pointer(reference.Instance) != vtable) return 0;
                     // Multiple copies of one type are normal. Admit them only
                     // when eligibility and the post-generator manifest agree.
-                    if (weapon && (((UInt32(reference.Instance + 0x51c) >> 16) & 255) != properties[0x51e] ||
-                        ((UInt32(reference.Instance + 0x4b8) >> 8) & 255) != properties[0x4b9] ||
-                        Pointer(reference.Instance + 0x1cf8) != BitConverter.ToInt64(properties, 0x1cf8))) return 0;
+                    if (weapon && (!Read(reference.Instance + 0x51e, smallBuffer, 1) || smallBuffer[0] != properties[0x51e] ||
+                        !Read(reference.Instance + 0x4b9, smallBuffer, 1) || smallBuffer[0] != properties[0x4b9] ||
+                        !Read(reference.Instance + manifest, smallBuffer, 8) || BitConverter.ToInt64(smallBuffer, 0) != BitConverter.ToInt64(properties, manifest))) return 0;
                 }
                 resourceRetryAt.Remove(type); return first;
             }
             if (resourceRetryAt.Count >= 256) resourceRetryAt.Clear();
-            resourceRetryAt[type] = now + 2000;
+            resourceRetryAt[type] = frameClock.ElapsedMilliseconds + 2000;
             return 0;
         }
 
         public void RefreshDungeonFrames() { nextFramesAt = 0; }
 
-        void ReadDungeonFrames(long avatar)
+        void ReadDungeonFrames(long avatar, long player)
         {
             long context = Pointer(avatar + 0x1e0);
             if (!DynamicReadable(context, 0x98) || Pointer(context) != profile.ContextVtable ||
@@ -884,6 +946,22 @@ internal static partial class PlayerPositionReader
             byte[] header = new byte[0x24];
             for (int offset = 0; offset < entries.Length; offset += 8)
             {
+                // Keep position responsive without another thread sharing the
+                // reader buffers. Only completed snapshots may accompany a pose.
+                if (LivePose != null && (offset & 4095) == 0 && frameClock.ElapsedMilliseconds >= nextPoseAt)
+                {
+                    Pose current;
+                    long owner;
+                    if (!HasPlayerHeader(player) || !TryPoseFromHeader(player, out current, out owner) || owner != avatar ||
+                        Pointer(avatar + 0x1e0) != context || Pointer(Pointer(context + 0x90)) != region)
+                    { ClearDungeonFrames(); return; }
+                    if (context == frameContext && region == frameRegion && table == frameTable)
+                    {
+                        current.DungeonFrames = frames;
+                        current.DungeonFramesTimestamp = framesTimestamp;
+                    }
+                    PublishLivePose(current);
+                }
                 long entityHandle = BitConverter.ToInt64(entries, offset);
                 long entity = Pointer(entityHandle);
                 if (!Read(entity, header, header.Length) || (header[0x20] & 1) != 0) continue;
@@ -1070,7 +1148,8 @@ internal static partial class PlayerPositionReader
                     else continue;
                     if (candidates.Contains(player) || !HasPlayerHeader(player)) continue;
                     Pose pose;
-                    if (TryPoseFromHeader(player, out pose, false)) candidates.Add(player);
+                    long avatar;
+                    if (TryPoseFromHeader(player, out pose, out avatar)) candidates.Add(player);
                     else candidates.Defer(player);
                     if (candidates.AmbiguousOverflow) return;
                 }
@@ -1376,7 +1455,7 @@ internal static partial class PlayerPositionReader
                     if (!reader.ValidateProfile()) { Status("profile-mismatch", reader.StartTicks, 0, 0, false); return 3; }
                     var rootRefresh = new RootRefreshGate();
                     var rootClock = Stopwatch.StartNew();
-                    if (!probe) ListenForRootRefresh(rootRefresh);
+                    if (!probe) { reader.LivePose = OutputPose; ListenForRootRefresh(rootRefresh); }
                     long player = 0, lastDropsTimestamp = -1;
                     int retryDelay = 1000;
                     while (!reader.HasExited())
@@ -1415,7 +1494,7 @@ internal static partial class PlayerPositionReader
                         }
                         Pose pose;
                         if (reader.TryPose(player, out pose, includeWorldData)) {
-                            OutputPose(pose);
+                            if (probe) OutputPose(pose); else reader.PublishLivePose(pose);
                             if (includeWorldData && reader.DroppedItems.Timestamp != lastDropsTimestamp)
                             {
                                 OutputWorldDrops(reader.DroppedItems);
@@ -1431,7 +1510,7 @@ internal static partial class PlayerPositionReader
                             Status("unavailable", reader.StartTicks, 0, 0, false);
                         }
                         if (probe) return player != 0 ? 0 : 4;
-                        Thread.Sleep(100);
+                        Thread.Sleep(player == 0 ? 100 : reader.PoseDelay);
                     }
                     Status("process-gone", reader.StartTicks, 0, 0, false);
                 }

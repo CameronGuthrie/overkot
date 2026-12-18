@@ -80,7 +80,7 @@ internal static class ProfileChecks {
    }
    I64(Bytes,Vtables[3]+0x258,Base+Getters[3]);
   }
-  public void AddDropProfile() {
+  public void AddDropProfile(bool shifted=false) {
    const int pickup=5, drop=6, store=7, weapon=8;
    for(int i=pickup;i<=weapon;i++) {
     Records[i]=Metadata+0x800+(i-pickup)*0x100;
@@ -94,22 +94,24 @@ internal static class ProfileChecks {
     Registration(i,Registrations[i],Records[i],parent);
     Lea(Factories[i],0x48,0x05,Vtables[i]);Put(Bytes,Factories[i]+7,0x48,0x89,0x03);
    }
-   I64(Bytes,Vtables[drop]+0x2d0,Base+RequestedVisibility);
-   I64(Bytes,Vtables[drop]+0x2d8,Base+EffectiveVisibility);
+   int visibility=shifted?0x2e0:0x2d0;
+   I64(Bytes,Vtables[drop]+visibility,Base+RequestedVisibility);
+   I64(Bytes,Vtables[drop]+visibility+8,Base+EffectiveVisibility);
    Put(Bytes,RequestedVisibility+0x40,0x40,0x88,0xbb,0xe9,0x02,0,0);
    Put(Bytes,RequestedVisibility+0xa5,0x0f,0xb6,0x83,0xf0,0x02,0,0,0xc0,0xe8,0x04,0x24,0x01,0x3a,0x01);
-   Put(Bytes,RequestedVisibility+0xd2,0x48,0xff,0xa0,0xd8,0x02,0,0);
+   Put(Bytes,RequestedVisibility+0xd2,0x48,0xff,0xa0,(byte)(shifted?0xe8:0xd8),0x02,0,0);
    Put(Bytes,EffectiveVisibility+0x15,0x80,0xa1,0xf0,0x02,0,0,0xef,0x0f,0xb6,0xc2,0xc0,0xe0,0x04,0x33,0xdb,0x08,0x81,0xf0,0x02,0,0);
-   I64(Bytes,Vtables[drop]+0x570,Base+TakeHandler);
-   I64(Bytes,Vtables[drop]+0x598,Base+Availability);
+   I64(Bytes,Vtables[drop]+(shifted?0x588:0x570),Base+TakeHandler);
+   I64(Bytes,Vtables[drop]+(shifted?0x5b0:0x598),Base+Availability);
    Put(Bytes,Availability,0x80,0xb9,0x48,0x07,0,0,0,0x75,0x0c,0x80,0xb9,0x50,0x07,0,0,0,0x75,3,0xb0,1,0xc3,0x32,0xc0,0xc3);
-   Put(Bytes,TakeHandler+0x3ed,0xff,0x90,0xb8,0x09,0,0,0x84,0xc0,0x74,0x16,0x49,0x8d,0x8e,0x28,0x07,0,0,0xc6,0x44,0x24,0x50,1,0x48,0x8d,0x54,0x24,0x50,0xe8);
-   I32(Bytes,TakeHandler+0x409,TakenSetter-TakeHandler-0x40d);
+   int dispatch=TakeHandler+(shifted?0x3f0:0x3ed);
+   Put(Bytes,dispatch,0xff,0x90,(byte)(shifted?0xe8:0xb8),0x09,0,0,0x84,0xc0,0x74,0x16,0x49,0x8d,0x8e,0x28,0x07,0,0,0xc6,0x44,0x24,0x50,1,0x48,0x8d,0x54,0x24,0x50,0xe8);
+   I32(Bytes,dispatch+0x1c,TakenSetter-dispatch-0x20);
    Put(Bytes,TakenSetter+6,0x0f,0xb6,0x41,0x20,0x48,0x8b,0xf2,0x44,0x0f,0xb6,0x02,0x41,0x3a,0xc0);
    Put(Bytes,TakenSetter+0x21,0x44,0x88,0x41,0x20);
    int generator=Code+0x2500, name=Code+0x2800, intern=Code+0x2900;
-   I64(Bytes,Vtables[drop]+0x5b0,Base+generator);
-   Put(Bytes,generator,0x48,0x8b,0x81,0x60,0x09,0,0,0x48,0x8b,0x10,0x48,0x85,0xd2,0x0f,0x84,0,0,0,0,0x48,0x8b,0x52,0x28);
+   I64(Bytes,Vtables[drop]+(shifted?0x5c8:0x5b0),Base+generator);
+   Put(Bytes,generator+(shifted?0x1b:0),0x48,0x8b,0x81,0x60,0x09,0,0,0x48,0x8b,0x10,0x48,0x85,0xd2,0x0f,0x84,0,0,0,0,0x48,0x8b,0x52,0x28);
    I32(Bytes,Registrations[drop]+13,name-Registrations[drop]-17);
    Put(Bytes,name,0x48,0x89,0x5c,0x24,0x08,0x57,0x48,0x83,0xec,0x20);
    Bytes[name+0x1e]=0xe8;I32(Bytes,name+0x1f,intern-name-0x23);
@@ -190,6 +192,22 @@ internal static class ProfileChecks {
   Require(!Resolve(image.Profile),"truncated tail jump");
  }
  static void DropVisibility() {
+  var updated=new Image(1);updated.AddDropProfile(true);
+  Require(Resolve(updated.Profile)&&(bool)Type.GetField("DropsSupported").GetValue(updated.Profile),"availability predicate in old generator slot");
+  Require((int)Type.GetField("StoreReferenceOffset").GetValue(updated.Profile)==0x960&&
+   (int)Type.GetField("StoreWeaponOffset").GetValue(updated.Profile)==0x28,"updated store and weapon displacements");
+  Require((bool)Type.GetField("PickupVisibilitySupported").GetValue(updated.Profile)&&
+   (bool)Type.GetField("PickupTakenSupported").GetValue(updated.Profile),"shifted visibility and taken handlers");
+  var mixed=new Image(0);mixed.AddDropProfile(true);
+  mixed.Bytes[mixed.RequestedVisibility+0xd5]=0xd8;mixed.Bytes[mixed.TakeHandler+0x3f2]=0xb8;
+  Require(Resolve(mixed.Profile)&&(bool)Type.GetField("DropsSupported").GetValue(mixed.Profile),"weapon survives old dispatches in shifted slots");
+  Require(!(bool)Type.GetField("PickupVisibilitySupported").GetValue(mixed.Profile)&&
+   !(bool)Type.GetField("PickupTakenSupported").GetValue(mixed.Profile),"mismatched slot evidence is unknown");
+  foreach(Action<Image> mutation in new Action<Image>[] {
+   i=>I64(i.Bytes,i.Vtables[6]+0x5c8,i.Base+i.Data), i=>I64(i.Bytes,i.Vtables[6]+0x5b0,i.Base+i.Code+0x2500) }) {
+   var invalid=new Image(0);invalid.AddDropProfile(true);mutation(invalid);
+   Require(Resolve(invalid.Profile)&&!(bool)Type.GetField("DropsSupported").GetValue(invalid.Profile),"missing or ambiguous generator disables drops alone");
+  }
   Action<Action<Image>,bool,string> verify=delegate(Action<Image> change,bool supported,string name) {
    var image=new Image(1);image.AddDropProfile();change(image);
    Require(Resolve(image.Profile),"player profile survives: "+name);

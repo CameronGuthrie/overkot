@@ -38,7 +38,8 @@
         return Math.hypot(item.position.x - data.position.x, item.position.y - data.position.y, item.position.z - data.position.z) <= NEARBY_RADIUS;
       }).map(item => ({ ...item, position: { ...item.position },
         name: typeof item.name === 'string' ? item.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100) : null,
-        shiny: item.shiny === true, dungeon: item.dungeon ? { ...item.dungeon, position: { ...item.dungeon.position } } : null }));
+        shiny: typeof item.shiny === 'boolean' ? item.shiny : null,
+        dungeon: item.dungeon ? { ...item.dungeon, position: { ...item.dungeon.position } } : null }));
       if (!items.length) return;
       snapshot = { ...data, position: { ...data.position }, worldDrops: { sampledAt: drops.sampledAt, items } };
       expiry = setTimeout(() => { expiry = null; snapshot = null; requestRender(); }, Math.max(1, Math.min(data.sampledAt, drops.sampledAt) + MAX_AGE + 1 - timestamp));
@@ -98,8 +99,14 @@
           if (!unavailable) paintedShiny = true;
         } else {
           context.beginPath(); context.arc(x, y, 3, 0, Math.PI * 2);
-          context.fillStyle = markerColor; context.strokeStyle = 'rgba(0,0,0,.9)'; context.lineWidth = 2;
-          context.stroke(); context.fill();
+          context.strokeStyle = 'rgba(0,0,0,.9)'; context.lineWidth = item.shiny === null ? 3 : 2;
+          context.stroke();
+          if (item.shiny === null) {
+            // Leave the centre open until the reader confirms the weapon's status.
+            context.strokeStyle = markerColor; context.lineWidth = 1.5; context.stroke();
+          } else {
+            context.fillStyle = markerColor; context.fill();
+          }
         }
         context.font = `${item.shiny ? '700 12px' : '600 11px'} ${font}`;
         let text = item.name || 'Dropped weapon';

@@ -32,9 +32,10 @@ function fixture({ reducedMotion = false } = {}) {
 
 test('ordinary drops keep white dots while verified Moonsteel uses the selected purple star and actual weapon name', () => {
   const f = fixture();
-  f.layer.update(sample([drop(), drop({ id: 'shiny', name: 'Moonsteel Stultin', shiny: true, position: { x: -10, y: 0, z: 5 } })]));
+  f.layer.update(sample([drop({ shiny: false }), drop({ id: 'shiny', name: 'Moonsteel Stultin', shiny: true, position: { x: -10, y: 0, z: 5 } })]));
   assert.equal(f.draw(), 2);
   assert.deepEqual(f.calls.filter(call => call[0] === 'arc').map(call => call[3]), [3]);
+  assert.ok(f.calls.some(call => call[0] === 'fill' && call[1] === '#fff'), 'Confirmed ordinary weapon has a solid white centre');
   assert.ok(f.calls.some(call => call[0] === 'fill' && call[1] === '#da75ff' && call[2] === 9 && call[3] === '#da75ff'), 'Shiny star has the selected purple fill and glow');
   assert.ok(f.calls.some(call => call[0] === 'stroke' && call[1] === '#ffffff' && call[2] === 2.5), 'Shiny star uses the selected white outline');
   assert.equal(f.calls.filter(call => call[0] === 'lineTo').length, 11, 'Five-point star and small corner sparkle have distinct silhouettes');
@@ -43,6 +44,21 @@ test('ordinary drops keep white dots while verified Moonsteel uses the selected 
   assert.ok(f.calls.some(call => call[0] === 'strokeText' && call[1] === 'Moonsteel Stultin' && call[4] === '#000000' && call[5] === 2), 'Shiny name uses the selected solid black text outline');
   assert.ok(labels.every(call => call[3] > 95), 'Names remain under their actual anchors');
   assert.ok(f.calls.some(call => call[0] === 'clip'), 'Drawings are clipped to the map viewport');
+  f.layer.clear();
+});
+
+test('unknown Moonsteel status keeps the weapon name and draws a static hollow ring', () => {
+  const f = fixture();
+  for (const shiny of [null, undefined, 'true']) {
+    f.calls.length = 0;
+    f.layer.update(sample([drop({ shiny })]));
+    assert.equal(f.draw(), 1);
+    assert.deepEqual(f.calls.filter(call => call[0] === 'arc').map(call => call.slice(1, 4)), [[160, 95, 3]]);
+    assert.deepEqual(f.calls.filter(call => call[0] === 'stroke'), [['stroke', 'rgba(0,0,0,.9)', 3], ['stroke', '#fff', 1.5]]);
+    assert.equal(f.calls.some(call => call[0] === 'fill' || call[0] === 'lineTo'), false);
+    assert.ok(f.calls.some(call => call[0] === 'fillText' && call[1] === 'Stultin' && call[4] === '#fff'));
+    assert.equal(f.redraws, 0);
+  }
   f.layer.clear();
 });
 
@@ -64,11 +80,12 @@ test('breathing advances through fresh telemetry without moving the weapon label
 
 test('hidden and visibly taken drops keep their anchor and name in blue until the weapon despawns', () => {
   const f = fixture();
-  for (const shiny of [false, true]) for (const status of [{ locallyVisible: false }, { locallyVisible: true, pickupTaken: true }]) {
+  for (const shiny of [false, true, null]) for (const status of [{ locallyVisible: false }, { locallyVisible: true, pickupTaken: true }]) {
     f.calls.length = 0;
     f.layer.update(sample([drop({ ...status, shiny })]));
     assert.equal(f.draw(), 1);
-    assert.ok(f.calls.some(call => call[0] === 'fill' && call[1] === '#8eb5cd'));
+    assert.ok(f.calls.some(call => call[0] === (shiny === null ? 'stroke' : 'fill') && call[1] === '#8eb5cd'));
+    if (shiny === null) assert.equal(f.calls.some(call => call[0] === 'fill'), false, 'A blue ring stays hollow');
     assert.ok(f.calls.some(call => call[0] === 'fillText' && call[1] === 'Stultin' && call[4] === '#8eb5cd'));
     assert.equal(f.calls.some(call => call[0] === 'arc'), !shiny, 'Moonsteel keeps its star');
     assert.equal(f.redraws, 0, 'Locally hidden Moonsteel is static');

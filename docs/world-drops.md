@@ -2,11 +2,11 @@
 
 On Windows and experimental Linux Wine/Proton builds, live player tracking can
 also identify loaded ground-weapon pickups.
-The Mini-Map displays a small white dot with the weapon name underneath. A purple
-star and sparkle distinguish a weapon whose live pickup data confirms
-Moonsteel (`Shiny`). Stock craftwork and weapons without Tempers are included.
-Unknown shiny metadata uses the ordinary dot; it is never guessed from the mesh,
-quality, weapon name or number of Tempers.
+Both maps show the weapon name beneath its marker. A solid white dot means
+the weapon is ordinary. A purple star and sparkle indicate confirmed Moonsteel
+(`Shiny`). A hollow ring means Overkot could identify the weapon but could not
+verify its Moonsteel status. Only a confirmed Moonsteel drop can trigger an
+alert. Stock craftwork and weapons without Tempers are included.
 
 Settings → Widgets → Mini-Map → **Show nearby dropped weapons** controls this
 layer. It starts enabled. Disabling live player tracking also stops the native
@@ -64,6 +64,16 @@ resource cache. Unsupported code, missing resources, conflicting copies or
 changing observations leave shiny status unknown while ordinary markers and
 player tracking continue.
 
+The December update moved the pickup, visibility and collection handlers.
+The reader checks both known layouts and requires exactly one matching item
+generator. Each Moonsteel profile verifies its own generator, scene and session
+fields, eligibility checks, roll constants and item processing. If a weak
+resource reference expires during a read, the reader retries once from a fresh
+snapshot. Conflicting copies still leave Moonsteel status unknown.
+
+Live read-only validation in Midrath on Windows build `2026.12.17.16.37`
+identified Nettle and reported it as visible, uncollected and non-Moonsteel.
+The positive Moonsteel results for this build were tested with synthetic seeds.
 Live read-only validation against `2026.11.18.14.58` identified the user's Stock
 Stultin about 1.1 units from the character, with a stable opaque ID and a verified
 non-shiny result across three snapshots. Compiled native fixtures exercise shiny

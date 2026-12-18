@@ -29,7 +29,7 @@ internal static class DropWalkChecks {
  static bool? Visible(object reader) {return (bool?)Items(reader)[0].GetType().GetField("LocallyVisible").GetValue(Items(reader)[0]);}
  static bool? Taken(object reader) {return (bool?)Items(reader)[0].GetType().GetField("PickupTaken").GetValue(Items(reader)[0]);}
  static void Require(bool value,string message) {if(!value)throw new Exception(message);}
- static void Sample(object reader,long avatar) {Call(reader,"RefreshDungeonFrames");Call(reader,"ReadDungeonFrames",avatar);}
+ static void Sample(object reader,long avatar) {Call(reader,"RefreshDungeonFrames");Call(reader,"ReadDungeonFrames",avatar,0L);}
  static int Main() {
   object reader=null;
   try {
@@ -85,19 +85,44 @@ internal static class DropWalkChecks {
     Field(profile,"PickupVisibilitySupported",true);Marshal.WriteByte(new IntPtr(entity+0x2e9),1);
     Marshal.WriteByte(new IntPtr(entity+0x2f0),0x11);Sample(reader,avatar);
     Require(Id(reader)==id&&Visible(reader)==true,"the same weapon can become visible again");
-    long resources=Allocate(32),weakOne=Allocate(8),weakTwo=Allocate(8),itemOne=Allocate(0x1d00),itemTwo=Allocate(0x1d00);
+    long resources=Allocate(32),weakOne=Allocate(8),weakTwo=Allocate(8),itemOne=Allocate(0x1d20),itemTwo=Allocate(0x1d20);
     Ptr(module+0x1500,module+0x2000);Ptr(itemOne,module+0x1500);Ptr(itemTwo,module+0x1500);Ptr(itemOne+8,weapon);Ptr(itemTwo+8,weapon);
     Ptr(weakOne,itemOne);Ptr(weakTwo,itemTwo);Ptr(resources,weakOne);Ptr(resources+8,weapon);Ptr(resources+16,weakTwo);Ptr(resources+24,weapon);
     Ptr(module+0x3180,resources);U32(module+0x3188,32);U32(module+0x318c,32);Field(profile,"ResourceManager",module+0x3100);
-    Require((long)Call(reader,"ResolveLoadedResource",weapon)==itemOne,"exact typed resource handles resolve without heap scanning");
+    foreach (int manifest in new[]{0x1cf8,0x1d18}) {
+     Field(profile,"WeaponManifestOffset",manifest);
+     Require((long)Call(reader,"ResolveLoadedResource",weapon)==itemOne,"exact typed resource handles resolve without heap scanning");
+     Ptr(itemTwo+manifest,storeType);
+     Require((long)Call(reader,"ResolveLoadedResource",weapon)==0,"copies must agree on the manifest for this weapon layout");
+     Ptr(itemTwo+manifest,0);
+    }
     Marshal.WriteByte(new IntPtr(itemTwo+0x51e),1);
     Require((long)Call(reader,"ResolveLoadedResource",weapon)==0,"conflicting live eligibility is unknown");
     Marshal.WriteByte(new IntPtr(itemTwo+0x51e),0);Ptr(weakOne,0);
     Require((long)Call(reader,"ResolveLoadedResource",weapon)==itemTwo,"expired weak handles cannot retain old metadata");
     U32(module+0x3188,32*1024*1024+16);
     Require((long)Call(reader,"ResolveLoadedResource",weapon)==0,"resource-owner vector has a strict byte bound");U32(module+0x3188,32);
+    // Midrath can hold more than 128 copies of the same weapon. Check all
+    // copies, including a conflicting instance in a replaced table's prefix.
+    long many=Allocate(257*16),handles=Allocate(257*8),copies=Allocate(257*0x1d20);
+    for(int i=0;i<257;i++) {
+     long copy=copies+i*0x1d20,handle=handles+i*8;
+     Ptr(copy,module+0x1500);Ptr(copy+8,weapon);Ptr(handle,copy);
+     Ptr(many+i*16,handle);Ptr(many+i*16+8,weapon);
+    }
+    Ptr(module+0x3180,many);U32(module+0x3188,256*16);U32(module+0x318c,257*16);
+    Require((long)Call(reader,"ResolveLoadedResource",weapon)==copies,"large set of consistent copies");
+    Ptr(copies+255*0x1d20+0x1d18,storeType);
+    Require((long)Call(reader,"ResolveLoadedResource",weapon)==0,"last copy still checked");
+    Ptr(copies+255*0x1d20+0x1d18,0);U32(module+0x3188,257*16);
+    Require((long)Call(reader,"ResolveLoadedResource",weapon)==0,"over-limit set cannot be truncated");
+    Ptr(many,0);U32(module+0x3188,32);
+    Require((long)Call(reader,"ResolveLoadedResource",weapon)==copies+0x1d20,"expired first row skipped");
+    Ptr(module+0x3180,resources);Ptr(weakOne,itemOne);Ptr(itemOne+0x1d18,storeType);
+    Ptr(resources+16,handles+8);
+    Require((long)Call(reader,"ResolveLoadedResource",weapon)==0,"new resource table invalidates old row cache");
     Marshal.WriteByte(new IntPtr(entity+0x20),1);U32(region+0x208,16);
-    Call(reader,"ReadDungeonFrames",avatar);Require(Items(reader).Count==1,"particle-count churn preserves the bounded refresh cache between poses");
+    Call(reader,"ReadDungeonFrames",avatar,0L);Require(Items(reader).Count==1,"particle-count churn preserves the bounded refresh cache between poses");
     Sample(reader,avatar);Require(Items(reader).Count==0,"destroyed item is removed on the next complete snapshot");
     Marshal.WriteByte(new IntPtr(entity+0x20),0);Sample(reader,avatar);Require(Items(reader).Count==1&&Id(reader)!=id,"reused address gets a new identity after removal");
     Ptr(entity+0x1e0,0);Sample(reader,avatar);Require(Items(reader).Count==0,"detached item is excluded");Ptr(entity+0x1e0,context);

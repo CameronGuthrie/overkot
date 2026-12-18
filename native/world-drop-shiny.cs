@@ -11,11 +11,51 @@ internal sealed class WorldDropShiny
     readonly long moduleBase, moduleEnd, regionVtable, dropVtable;
     readonly long sceneGetter, localGetter, clientGetter, clientIdGetter, findClient, itemGenerator, aspectGenerator;
     readonly long networkGlobal;
+    readonly Layout layout;
     public readonly long ResourceManager;
+    public int ManifestOffset { get { return layout.ManifestOffset; } }
+
+    // Keep each audited set together. A matching pickup slot selects a candidate
+    // only. Every body hash and the live accessors must agree with that layout.
+    sealed class Layout
+    {
+        public int ManifestOffset, ClientIdSlot, RemoteOffset, SessionSlot, SessionOffset, SeedSlot, SeedOffset, SceneSeedOffset;
+        public int AspectLength;
+        public string Generator, Randomizer, Scene, Client, ClientId, Item, Aspect, Encoder, Getter;
+    }
+    static readonly Layout November18 = new Layout {
+        ManifestOffset = 0x1cf8, ClientIdSlot = 0x90, RemoteOffset = 0x1e8, SessionSlot = 0x378, SessionOffset = 0x210,
+        SeedSlot = 0x2a8, SeedOffset = 0xa990, SceneSeedOffset = 0x7f8, AspectLength = 0xb9c,
+        Generator = "7b64f94545e309f301247d42d686f54d828776803c09775ba8d08e973a0b763f",
+        Randomizer = "ff43a4ee422c8e338eb7d0a9ff49338051c1a4777f077baf052f634cc8a18e90",
+        Scene = "97b7c112696c9eda28991aa4bc8d4411c3ff8cafdfad366f2b375ae8b29c146a",
+        Client = "67db64cf107c3bdcea2837beabb71170b9d5b6175efb052bab3a73f43502b058",
+        ClientId = "0db405b16d3900f3e1151f4904f502d77a6d8f50bf54d09f1ee5d9dd2eb09c58",
+        Item = "46ca3bbe03395bb20bb631f749e8da17ace3283bb8d8054126488380ad678e42",
+        Aspect = "b0c8e7034591576c8f6c84114b2e5e55969dad3e47c5d6f49f8fc327ab27dc30",
+        Encoder = "ed17d4885602fcf09e843465d571c37825a7938480190c008046bf73ddcaded4",
+        Getter = "d1f01b7c2ca35a99ed2f9c9186a973f4ca8ba85937ff9d837fc28bd6284a2012"
+    };
+    static readonly Layout December17 = new Layout {
+        ManifestOffset = 0x1d18, ClientIdSlot = 0xa8, RemoteOffset = 0x208, SessionSlot = 0x390, SessionOffset = 0x250,
+        SeedSlot = 0x2b8, SeedOffset = 0xabd0, SceneSeedOffset = 0x810, AspectLength = 0xbac,
+        Generator = "72670c94d2e38ad829f4ebeff20bd8f1af42379955be1fcd914e182cd5973fb7",
+        Randomizer = "9e375fa1387437753538ae288e76670d1acdf2416aef0fd3b10c15ec904124bd",
+        Scene = "36671db467eeafd50ab5e804ff64a38232720b268ac4a4f043ed024fa1bb43aa",
+        Client = "cde212e4c90b54b38ef51157942b1490a6e74105e5b10cbf295f4fbb0d148e4a",
+        ClientId = "093be8aa12f5807d66fb87e0baef65a496aca0336f6842f40caea1e6f02ef3cf",
+        Item = "02bf1c01cafc5783afcf8105e93c33a3bb47397f6d858d818383d834dd3913f8",
+        Aspect = "1d6c49d03acd92dc993bea052607a6f2e445cfee2a7dd1af26f4f5546796de08",
+        Encoder = "708f2ec5edb8c1b9cee3798da7fe74b483a5e2ff96a254f1cf4c65bdb6ec500d",
+        Getter = "408d40d1a26c6270dad473aeec2a9492284b91207ba767a6532cab39137e1daa"
+    };
+
+    static Layout ForSlot(int slot) { return slot == 0x5b0 ? November18 : slot == 0x5c8 ? December17 : null; }
 
     WorldDropShiny(long address, int size, long region, long drop, long scene, long local, long client,
-        long clientId, long find, long item, long aspect, long network, long resources)
+        long clientId, long find, long item, long aspect, long network, long resources, int generatorSlot)
     {
+        layout = ForSlot(generatorSlot);
         moduleBase = address; moduleEnd = address + size; regionVtable = region; dropVtable = drop;
         sceneGetter = scene; localGetter = local; clientGetter = client; clientIdGetter = clientId;
         findClient = find; itemGenerator = item; aspectGenerator = aspect; networkGlobal = network; ResourceManager = resources;
@@ -49,10 +89,10 @@ internal sealed class WorldDropShiny
         int at = Offset(image, function + delta, addressBase, 5);
         return at >= 0 && image[at] == 0xe8 ? function + delta + 5 + BitConverter.ToInt32(image, at + 1) : 0;
     }
-    static long Relative(byte[] image, long instruction, long addressBase)
+    static long Relative(byte[] image, long instruction, long addressBase, int length = 7)
     {
-        int at = Offset(image, instruction, addressBase, 7);
-        return at < 0 ? 0 : instruction + 7 + BitConverter.ToInt32(image, at + 3);
+        int at = Offset(image, instruction, addressBase, length);
+        return at < 0 ? 0 : instruction + length + BitConverter.ToInt32(image, at + length - 4);
     }
     static long Find(byte[] image, long addressBase, int delta, int length, string hash, params byte[] anchor)
     {
@@ -66,33 +106,42 @@ internal sealed class WorldDropShiny
         return result;
     }
 
-    public static bool TryCreate(byte[] image, long addressBase, long region, long drop, out WorldDropShiny profile)
+    public static bool TryCreate(byte[] image, long addressBase, long region, long drop, int generatorSlot, out WorldDropShiny profile)
     {
         profile = null;
         try
         {
             if (image == null || image.Length < 4096 || addressBase < 65536 || addressBase > long.MaxValue - image.Length) return false;
-            long generator = Pointer(image, drop + 0x5b0, addressBase);
-            if (!Hash(image, Offset(image, generator, addressBase, 0x13b), 0x13b, "7b64f94545e309f301247d42d686f54d828776803c09775ba8d08e973a0b763f")) return false;
+            Layout layout = ForSlot(generatorSlot);
+            if (layout == null) return false;
+            long generator = Pointer(image, drop + generatorSlot, addressBase);
+            if (!Hash(image, Offset(image, generator, addressBase, 0x13b), 0x13b, layout.Generator)) return false;
             long randomizer = Call(image, generator, 0x125, addressBase), mixer = Call(image, generator, 0xef, addressBase);
-            if (!Hash(image, Offset(image, randomizer, addressBase, 0x1f7), 0x1f7, "ff43a4ee422c8e338eb7d0a9ff49338051c1a4777f077baf052f634cc8a18e90")
+            if (!Hash(image, Offset(image, randomizer, addressBase, 0x1f7), 0x1f7, layout.Randomizer)
                 || !Hash(image, Offset(image, mixer, addressBase, 0x38), 0x38, "b35e696606399e3b04406aff9d71d672111938cd5ed8f1d115296f2cd0d12a45")) return false;
+            // The randomizer's instructions reference these two constants outside
+            // its hashed body. A balance change would invalidate Replay.
+            long scale = Relative(image, randomizer + 0x11f, addressBase, 8), threshold = Relative(image, randomizer + 0x1b2, addressBase, 8);
+            if (!Match(image, Offset(image, scale, addressBase, 4), BitConverter.GetBytes(1f / 16777216f))
+                || !Match(image, Offset(image, threshold, addressBase, 8), BitConverter.GetBytes(0.0005))) return false;
+            long ignoreGetter = Call(image, randomizer, 0xa9, addressBase);
+            if (!Match(image, Offset(image, ignoreGetter, addressBase, 8), 0x0f, 0xb6, 0x81, 0x1e, 0x05, 0, 0, 0xc3)) return false;
             long local = Pointer(image, region + 0x3e8, addressBase), sceneReference = Pointer(image, region + 0x310, addressBase);
             if (!Hash(image, Offset(image, local, addressBase, 0x6f), 0x6f, "dfd15a7d41b964df5dce35e73df64a1cfa3f5f25923eebf4162eabf791918326")
                 || !Match(image, Offset(image, sceneReference, addressBase, 11), 0x48, 0x8b, 0x81, 0x40, 0x02, 0, 0, 0x48, 0x8b, 0, 0xc3)) return false;
-            long scene = Find(image, addressBase, 0xb4, 0xc4, "97b7c112696c9eda28991aa4bc8d4411c3ff8cafdfad366f2b375ae8b29c146a",
-                0x48, 0x8b, 0x83, 0xf8, 0x07, 0, 0, 0x48, 0xf7, 0xd0, 0x48, 0x83, 0xc4, 0x20, 0x5b, 0xc3);
-            long client = Find(image, addressBase, 0, 0x57, "67db64cf107c3bdcea2837beabb71170b9d5b6175efb052bab3a73f43502b058",
+            long scene = Find(image, addressBase, 0xbb, 0xc4, layout.Scene,
+                0x48, 0xf7, 0xd0, 0x48, 0x83, 0xc4, 0x20, 0x5b, 0xc3);
+            long client = Find(image, addressBase, 0, 0x57, layout.Client,
                 0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0x01, 0x48, 0x8b, 0xd9, 0xff, 0x90, 0xb0, 0, 0, 0);
-            long clientId = Find(image, addressBase, 0x13, 0x119, "0db405b16d3900f3e1151f4904f502d77a6d8f50bf54d09f1ee5d9dd2eb09c58",
+            long clientId = Find(image, addressBase, 0x13, 0x119, layout.ClientId,
                 0x0f, 0xb6, 0x91, 0x57, 0x01, 0, 0, 0x80, 0xfa, 0xff);
             long find = Find(image, addressBase, 0, 0x84, "206837ea1642d327e5c3fa93490f88f8e9ee309ca7b179a1a523293564b11a8d",
                 0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0x99, 0x30, 0x02, 0, 0);
-            long item = Find(image, addressBase, 0, 0x6d, "46ca3bbe03395bb20bb631f749e8da17ace3283bb8d8054126488380ad678e42",
+            long item = Find(image, addressBase, 0, 0x6d, layout.Item,
                 0x48, 0x89, 0x5c, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xda, 0x49, 0x8b, 0xf8);
             // This audited Aspect body reads quality and writes only the compact
             // fingerprint at record+0x20; it never alters the named mShiny byte.
-            long aspect = Find(image, addressBase, 0, 0xb9c, "b0c8e7034591576c8f6c84114b2e5e55969dad3e47c5d6f49f8fc327ab27dc30",
+            long aspect = Find(image, addressBase, 0, layout.AspectLength, layout.Aspect,
                 0x48, 0x8b, 0xc4, 0x4c, 0x89, 0x40, 0x18, 0x48, 0x89, 0x50, 0x10, 0x55, 0x41, 0x56);
             if (scene == 0 || client == 0 || clientId == 0 || find == 0 || item == 0 || aspect == 0) return false;
             long networking = Call(image, scene, 9, addressBase);
@@ -109,10 +158,9 @@ internal sealed class WorldDropShiny
             int matches = 0;
             for (int at = 24; at <= image.Length - 24; at += 8)
                 if (BitConverter.ToUInt32(image, at) == 0xc1ed7aca && BitConverter.ToUInt32(image, at - 24) == 0x76903fb2
-                    && Hash(image, Offset(image, BitConverter.ToInt64(image, at + 8), addressBase, 0x2d), 0x2d,
-                        "d1f01b7c2ca35a99ed2f9c9186a973f4ca8ba85937ff9d837fc28bd6284a2012")) matches++;
+                    && Hash(image, Offset(image, BitConverter.ToInt64(image, at + 8), addressBase, 0x2d), 0x2d, layout.Getter)) matches++;
             if (matches != 1) return false;
-            profile = new WorldDropShiny(addressBase, image.Length, region, drop, scene, local, client, clientId, find, item, aspect, network, resources);
+            profile = new WorldDropShiny(addressBase, image.Length, region, drop, scene, local, client, clientId, find, item, aspect, network, resources, generatorSlot);
             return true;
         }
         catch { profile = null; return false; }
@@ -146,6 +194,13 @@ internal sealed class WorldDropShiny
     bool Code(Snapshot s, long function, params byte[] expected)
     {
         return function >= moduleBase && function <= moduleEnd - expected.Length && Match(s.Bytes(function, expected.Length), 0, expected);
+    }
+    bool FieldGetter(Snapshot s, long function, byte operation, int offset, params byte[] tail)
+    {
+        int size = 7 + tail.Length;
+        if (function < moduleBase || function > moduleEnd - size) return false;
+        byte[] code = s.Bytes(function, size);
+        return Match(code, 0, 0x48, operation, 0x81) && BitConverter.ToInt32(code, 3) == offset && Match(code, 7, tail);
     }
     long Slot(Snapshot s, long obj, int slot) { return s.Ptr(s.Ptr(obj) + slot); }
     bool Compact(Snapshot s, long address, out byte[] value)
@@ -182,14 +237,14 @@ internal sealed class WorldDropShiny
             if (s.Ptr(region) != regionVtable || s.Ptr(pickup) != dropVtable || Slot(s, region, 0x3e8) != localGetter) return false;
             long canonical = s.Ptr(store + 0x28), item = resolveResource(canonical);
             if (canonical < 65536 || item < 65536 || s.Ptr(item + 8) != canonical || Slot(s, item, 0x290) != itemGenerator) return false;
-            long manifestType = s.Ptr(item + 0x1cf8);
+            long manifestType = s.Ptr(item + ManifestOffset);
             if (manifestType != 0)
             {
                 long manifest = resolveResource(manifestType);
                 if (manifest < 65536 || s.Ptr(manifest + 8) != manifestType || Slot(s, manifest, 0x290) != aspectGenerator) return false;
                 long encoder = Slot(s, manifest, 0x4a8);
                 if (encoder < moduleBase || encoder > moduleEnd - 0x8e
-                    || !Hash(s.Bytes(encoder, 0x8e), 0, 0x8e, "ed17d4885602fcf09e843465d571c37825a7938480190c008046bf73ddcaded4")) return false;
+                    || !Hash(s.Bytes(encoder, 0x8e), 0, 0x8e, layout.Encoder)) return false;
             }
             if (!Code(s, Slot(s, item, 0x200), 0x0f, 0xb6, 0x81, 0xb9, 0x04, 0, 0, 0xc3)) return false;
             byte ignore = s.Byte(item + 0x51e), category = s.Byte(item + 0x4b9);
@@ -219,15 +274,15 @@ internal sealed class WorldDropShiny
             for (int i = 0; i < clientBytes; i += 8)
             {
                 long candidate = s.Ptr(s.Ptr(clients + i));
-                if (!Code(s, Slot(s, candidate, 0x18), 0x48, 0x8b, 0x81, 0xe8, 0x01, 0, 0, 0xc3)) return false;
-                if (s.Ptr(candidate + 0x1e8) == 0) { if (client != 0) return false; client = candidate; }
+                if (!FieldGetter(s, Slot(s, candidate, 0x18), 0x8b, layout.RemoteOffset, 0xc3)) return false;
+                if (s.Ptr(candidate + layout.RemoteOffset) == 0) { if (client != 0) return false; client = candidate; }
             }
-            if (client == 0 || Slot(s, client, 0x90) != clientIdGetter
-                || !Code(s, Slot(s, client, 0x378), 0x48, 0x8b, 0x81, 0x10, 0x02, 0, 0, 0x48, 0x8b, 0, 0xc3)) return false;
-            long session = s.Ptr(s.Ptr(client + 0x210));
-            if (!Code(s, Slot(s, session, 0x2a8), 0x48, 0x8d, 0x81, 0x90, 0xa9, 0, 0, 0xc3)) return false;
-            ulong sceneValue = (ulong)s.Ptr(session + 0xa990);
-            if ((ulong)s.Ptr(scene + 0x7f8) != sceneValue) return false;
+            if (client == 0 || Slot(s, client, layout.ClientIdSlot) != clientIdGetter
+                || !FieldGetter(s, Slot(s, client, layout.SessionSlot), 0x8b, layout.SessionOffset, 0x48, 0x8b, 0, 0xc3)) return false;
+            long session = s.Ptr(s.Ptr(client + layout.SessionOffset));
+            if (!FieldGetter(s, Slot(s, session, layout.SeedSlot), 0x8d, layout.SeedOffset, 0xc3)) return false;
+            ulong sceneValue = (ulong)s.Ptr(session + layout.SeedOffset);
+            if ((ulong)s.Ptr(scene + layout.SceneSeedOffset) != sceneValue) return false;
             byte[] first, second;
             if (!Compact(s, client + 0x128, out first) || !Compact(s, client + 0x148, out second)) return false;
             byte[] identity = second.Length == 0 ? first : second;

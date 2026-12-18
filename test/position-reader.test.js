@@ -317,8 +317,27 @@ internal static class FrameWalkChecks {
     Type poseType=first[1].GetType();
     if(((float[])poseType.GetField("Position").GetValue(first[1]))[0]!=10)return 9;
     CheckSplitPlayer(player,ready);
+    int streamed=0;
+    Action<object> duringWalk=sample=>{
+     streamed++;
+     if(poseType.GetField("DungeonFrames").GetValue(sample)!=null)throw new Exception("published an unfinished room snapshot");
+     if(((float[])poseType.GetField("Position").GetValue(sample))[0]!=10)throw new Exception("wrong intermediate position");
+     Marshal.Copy(new float[]{12},0,new IntPtr(avatar+0xd0),1);
+    };
+    type.GetField("LivePose").SetValue(reader,duringWalk);
     object[] next={player,null,true};
     if(!(bool)Call(type,reader,"TryPose",next)||Count(type,reader)!=1)return 1;
+    if(streamed!=1||((float[])poseType.GetField("Position").GetValue(next[1]))[0]!=12)return 14;
+    type.GetField("LivePose").SetValue(reader,null);
+    // A new avatar during the walk invalidates the entire previous snapshot.
+    long replacement=Allocate(0x200);
+    Marshal.Copy(matrix,0,new IntPtr(replacement+0xa0),16);Pointer(replacement,objectVtable);
+    type.GetField("LivePose").SetValue(reader,(Action<object>)(sample=>Pointer(avatarHandle,replacement)));
+    type.GetField("nextPoseAt",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(reader,0L);
+    Call(type,reader,"RefreshDungeonFrames");
+    if((bool)Call(type,reader,"TryPose",next)||Count(type,reader)!=0)return 15;
+    type.GetField("LivePose").SetValue(reader,null);Pointer(avatarHandle,avatar);
+    if(!(bool)Call(type,reader,"TryPose",next)||Count(type,reader)!=1)return 16;
     // Reacquisition may occur while the previous avatar's frames are still cached.
     if(!(bool)Call(type,reader,"TryPose",first)||poseType.GetField("DungeonFrames").GetValue(first[1])!=null)return 10;
     // Either known header word can be the only one present in the chunk.
@@ -328,15 +347,15 @@ internal static class FrameWalkChecks {
      Call(type,reader,"Inspect",chunk,chunk.Length,player+8L*index,pass);
      if(!(bool)passType.GetMethod("Contains").Invoke(pass,new object[]{player}))return 11;
     }
-    Pointer(entity+0x1e0,0);Call(type,reader,"RefreshDungeonFrames");Call(type,reader,"ReadDungeonFrames",avatar);
+    Pointer(entity+0x1e0,0);Call(type,reader,"RefreshDungeonFrames");Call(type,reader,"ReadDungeonFrames",avatar,player);
     if(Count(type,reader)!=0)return 2;
-    Pointer(entity+0x1e0,context);Call(type,reader,"RefreshDungeonFrames");Call(type,reader,"ReadDungeonFrames",avatar);
+    Pointer(entity+0x1e0,context);Call(type,reader,"RefreshDungeonFrames");Call(type,reader,"ReadDungeonFrames",avatar,player);
     if(Count(type,reader)!=1)return 3;
-    Pointer(entityHandle,0);Call(type,reader,"RefreshDungeonFrames");Call(type,reader,"ReadDungeonFrames",avatar);
+    Pointer(entityHandle,0);Call(type,reader,"RefreshDungeonFrames");Call(type,reader,"ReadDungeonFrames",avatar,player);
     if(Count(type,reader)!=0)return 4;
-    Pointer(entityHandle,entity);Call(type,reader,"RefreshDungeonFrames");Call(type,reader,"ReadDungeonFrames",avatar);
+    Pointer(entityHandle,entity);Call(type,reader,"RefreshDungeonFrames");Call(type,reader,"ReadDungeonFrames",avatar,player);
     if(Count(type,reader)!=1)return 5;
-    Pointer(context+0x90,0);Call(type,reader,"ReadDungeonFrames",avatar);
+    Pointer(context+0x90,0);Call(type,reader,"ReadDungeonFrames",avatar,player);
     if(Count(type,reader)!=0)return 6;
    }
    return 0;
