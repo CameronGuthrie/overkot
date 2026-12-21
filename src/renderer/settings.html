@@ -240,6 +240,20 @@
 
       <section id="panel-connections" class="settings-panel" role="tabpanel" aria-labelledby="tab-connections" tabindex="0" hidden>
         <header class="settings-panel-header"><h1 data-i18n="settingsConnections">Connections</h1><p data-i18n="settingsConnectionsHint">Connect your account to share your Soulframe identity and game status.</p></header>
+        <div class="settings-section">
+          <div role="status" aria-atomic="true">
+            <div class="section-heading">
+              <h2 data-i18n="settingsConnectionDiagnostics">Live Soulframe inventory</h2>
+              <span id="inventory-connection-status" class="settings-badge" hidden></span>
+            </div>
+            <p id="connection-login-hint" class="settings-hint" data-i18n="dockLoginRequiredHint" hidden>Sign in to Soulframe again to reconnect live inventory.</p>
+          </div>
+          <p id="connection-log-hint" class="settings-hint" data-i18n="settingsConnectionDiagnosticsHint">Save recent connection events and errors on your computer to share with support. The log excludes account details, credentials and inventory contents.</p>
+          <div class="settings-actions">
+            <button id="btn-export-connection-log" class="settings-button" type="button" aria-describedby="connection-log-hint" data-i18n="settingsConnectionExport">Export connection log…</button>
+            <span id="connection-export-status" class="settings-message" role="status"></span>
+          </div>
+        </div>
         <div class="settings-section" id="avakot-account-settings">
           <div class="section-heading"><h2 data-i18n="settingsAvakotAccount">avakot.dev account</h2><span id="avakot-account-badge" class="settings-badge"></span></div>
           <p class="settings-hint" data-i18n="settingsAvakotSharedAccountHint">Connect your avakot.dev account through your browser to download map tiles and game data, use Market, and share your Soulframe name and game status. You can create an account there.</p>

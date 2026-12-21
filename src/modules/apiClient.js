@@ -58,6 +58,37 @@ const SPOOFED_HEADERS = {
   'Pragma': 'no-cache',
 };
 
+// Never pass Axios errors, request URLs or response text to connection diagnostics.
+function inventoryFailure(reason) {
+  return { data: null, nonceExpired: reason === 'session-expired', reason };
+}
+
+function inventoryResponse(response) {
+  if (!Number.isInteger(response?.status)) return inventoryFailure('invalid-response');
+  const { status } = response;
+  if (status === 429) return inventoryFailure('rate-limited');
+  if (status === 408 || status === 504) return inventoryFailure('timeout');
+  if (status >= 500) return inventoryFailure('server-error');
+  if (status !== 200 && status !== 401 && status !== 403) return inventoryFailure('http-error');
+
+  // A short or truncated reply is retryable. Only an explicit rejection ends the session.
+  const expired = value => typeof value === 'string' && /^\s*(?:Error:\s*)?(?:INVALID_NONCE|Log-in expired)\b/i.test(value);
+  const invalid = status === 200 ? 'invalid-response' : 'http-error';
+  let data = response.data;
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data); }
+    catch { return inventoryFailure(expired(data) ? 'session-expired' : invalid); }
+  }
+  if ([data, data?.error, data?.Error, data?.message, data?.Message, data?.code].some(expired)) {
+    return inventoryFailure('session-expired');
+  }
+  if (status !== 200 || !data || typeof data !== 'object' || Array.isArray(data)
+    || !Object.keys(data).length || data.error || data.Error || data.success === false) {
+    return inventoryFailure(invalid);
+  }
+  return { data, nonceExpired: false };
+}
+
 class ApiClient {
   constructor({ canReadProfile = () => false } = {}) {
     this.canReadProfile = canReadProfile;
@@ -135,28 +166,22 @@ class ApiClient {
 
   /**
    * Fetch full inventory data.
-   * Returns { data, nonceExpired } — data is the inventory object,
-   * nonceExpired is true if the server says the nonce/session is dead.
+   * Failures expose only a fixed category and whether the server rejected the session.
    * @param {string} accountId
    * @param {string} nonce
-   * @returns {Promise<{data: object|null, nonceExpired: boolean}>}
+   * @returns {Promise<{data: object|null, nonceExpired: boolean, reason?: string}>}
    */
   async fetchInventory(accountId, nonce) {
     const url = `${BASE}/inventory.php?accountId=${accountId}&nonce=${nonce}&ct=MSI`;
+    let response;
     try {
-      const res = await axios.get(url, { timeout: 15000, headers: SPOOFED_HEADERS, transformResponse: [(d) => d] });
-      if (res.status === 200 && res.data) {
-        const body = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
-        // Check for nonce/session expiry signals
-        if (body.includes('INVALID_NONCE') || body.includes('Log-in expired') || body.length <= 10) {
-          return { data: null, nonceExpired: true };
-        }
-        return { data: JSON.parse(body), nonceExpired: false };
-      }
-    } catch (e) {
-      // swallow – caller handles null
+      response = await axios.get(url, { timeout: 15000, headers: SPOOFED_HEADERS, transformResponse: [(d) => d] });
+    } catch (error) {
+      if (error?.code === 'ECONNABORTED' || error?.code === 'ETIMEDOUT') return inventoryFailure('timeout');
+      if (!error?.response) return inventoryFailure('network');
+      response = error.response;
     }
-    return { data: null, nonceExpired: false };
+    return inventoryResponse(response);
   }
 }
 

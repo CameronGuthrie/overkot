@@ -187,6 +187,7 @@ class MemoryScanner {
 
     // Run the build-time helper directly from the installed resources.
     if (!(await this._ensureScannerExe())) {
+      this._lastScanError = 'helper-missing';
       return candidates;
     }
 
@@ -204,7 +205,12 @@ class MemoryScanner {
       const lines = output.trim().split('\n').filter(l => l.trim());
       this._log(`  Scan completed in ${elapsed}ms (${lines.length} output lines)`);
     } catch (e) {
-      this._log(`Scanner EXE error: ${e.message?.slice(0, 200)}`);
+      // Child process errors can contain command arguments or output. Only
+      // report the failure category to the connection log and the dock.
+      this._lastScanError = ['EACCES', 'EPERM'].includes(e.code) ? 'permission-denied'
+        : e.code === 'ENOENT' ? 'helper-missing'
+        : e.killed || e.code === 'ETIMEDOUT' ? 'helper-timeout' : 'scan-failed';
+      this._log(`Session check failed (${this._lastScanError})`);
       // Invalidate EXE cache on failure
       this._exeReady = false;
     }

@@ -1,0 +1,167 @@
+{
+  "de": {
+    "settingsConnectionDiagnostics": "Aktuelles Soulframe-Inventar",
+    "settingsConnectionExport": "Verbindungsprotokoll exportieren…",
+    "settingsConnectionDiagnosticsHint": "Speichere die letzten Verbindungsereignisse und Fehler auf deinem Computer, um sie an den Support zu senden. Das Protokoll enthält keine Konto- oder Anmeldedaten und keine Inventarinhalte.",
+    "settingsConnectionExportSaved": "Verbindungsprotokoll gespeichert. Du kannst die Datei an den Support senden.",
+    "settingsConnectionExportFailed": "Das Verbindungsprotokoll konnte nicht gespeichert werden. Versuche es mit einem anderen Ordner.",
+    "settingsConnectionExportFile": "Overkot-Verbindungsprotokoll",
+    "dockInventoryRetryHint": "Das aktuelle Inventar ist nicht verfügbar. Overkot versucht es automatisch erneut. Für den Support kannst du das Verbindungsprotokoll unter Einstellungen → Verbindungen exportieren.",
+    "dockInventoryPendingHint": "Warte auf das aktuelle Inventar von Soulframe.",
+    "dockLoginRequiredHint": "Melde dich erneut bei Soulframe an, um wieder auf das aktuelle Inventar zuzugreifen."
+  },
+  "en": {
+    "settingsConnectionDiagnostics": "Live Soulframe inventory",
+    "settingsConnectionExport": "Export connection log…",
+    "settingsConnectionDiagnosticsHint": "Save recent connection events and errors on your computer to share with support. The log excludes account details, credentials and inventory contents.",
+    "settingsConnectionExportSaved": "Connection log saved. You can send the file to support.",
+    "settingsConnectionExportFailed": "Could not save the connection log. Try a different folder.",
+    "settingsConnectionExportFile": "Overkot connection log",
+    "dockInventoryRetryHint": "Live inventory is unavailable. Overkot will retry automatically. Export the connection log from Settings → Connections for help.",
+    "dockInventoryPendingHint": "Waiting for live inventory from Soulframe.",
+    "dockLoginRequiredHint": "Sign in to Soulframe again to reconnect live inventory."
+  },
+  "es": {
+    "settingsConnectionDiagnostics": "Inventario de Soulframe en tiempo real",
+    "settingsConnectionExport": "Exportar registro de conexión…",
+    "settingsConnectionDiagnosticsHint": "Guarda los últimos eventos y errores de conexión en tu equipo para compartirlos con el equipo de soporte. El registro excluye los datos de la cuenta, las credenciales y el contenido del inventario.",
+    "settingsConnectionExportSaved": "Registro de conexión guardado. Puedes enviar el archivo al equipo de soporte.",
+    "settingsConnectionExportFailed": "No se pudo guardar el registro de conexión. Prueba con otra carpeta.",
+    "settingsConnectionExportFile": "Registro de conexión de Overkot",
+    "dockInventoryRetryHint": "El inventario en tiempo real no está disponible. Overkot lo volverá a intentar automáticamente. Para solicitar ayuda, exporta el registro de conexión desde Ajustes → Conexiones.",
+    "dockInventoryPendingHint": "Esperando el inventario en tiempo real de Soulframe.",
+    "dockLoginRequiredHint": "Vuelve a iniciar sesión en Soulframe para recuperar el inventario en tiempo real."
+  },
+  "fr": {
+    "settingsConnectionDiagnostics": "Inventaire de Soulframe en temps réel",
+    "settingsConnectionExport": "Exporter le journal de connexion…",
+    "settingsConnectionDiagnosticsHint": "Enregistrez les derniers événements et erreurs de connexion sur votre ordinateur pour les transmettre à l’assistance. Le journal exclut les données du compte, les identifiants et le contenu de l’inventaire.",
+    "settingsConnectionExportSaved": "Journal de connexion enregistré. Vous pouvez envoyer le fichier à l’assistance.",
+    "settingsConnectionExportFailed": "Impossible d’enregistrer le journal de connexion. Essayez un autre dossier.",
+    "settingsConnectionExportFile": "Journal de connexion d’Overkot",
+    "dockInventoryRetryHint": "L’inventaire en temps réel est indisponible. Overkot réessaiera automatiquement. Pour obtenir de l’aide, exportez le journal de connexion depuis Paramètres → Connexions.",
+    "dockInventoryPendingHint": "En attente de l’inventaire en temps réel de Soulframe.",
+    "dockLoginRequiredHint": "Reconnectez-vous à Soulframe pour retrouver l’inventaire en temps réel."
+  },
+  "it": {
+    "settingsConnectionDiagnostics": "Inventario di Soulframe in tempo reale",
+    "settingsConnectionExport": "Esporta registro di connessione…",
+    "settingsConnectionDiagnosticsHint": "Salva sul computer gli ultimi eventi ed errori di connessione per condividerli con l’assistenza. Il registro esclude i dati dell’account, le credenziali e il contenuto dell’inventario.",
+    "settingsConnectionExportSaved": "Registro di connessione salvato. Puoi inviare il file all’assistenza.",
+    "settingsConnectionExportFailed": "Impossibile salvare il registro di connessione. Prova con un’altra cartella.",
+    "settingsConnectionExportFile": "Registro di connessione di Overkot",
+    "dockInventoryRetryHint": "L’inventario in tempo reale non è disponibile. Overkot riproverà automaticamente. Per ricevere assistenza, esporta il registro di connessione da Impostazioni → Collegamenti.",
+    "dockInventoryPendingHint": "In attesa dell’inventario in tempo reale di Soulframe.",
+    "dockLoginRequiredHint": "Accedi di nuovo a Soulframe per ripristinare l’inventario in tempo reale."
+  },
+  "ja": {
+    "settingsConnectionDiagnostics": "Soulframe の現在のインベントリ",
+    "settingsConnectionExport": "接続ログをエクスポート…",
+    "settingsConnectionDiagnosticsHint": "サポートに送るために、最近の接続イベントとエラーをパソコンに保存します。アカウント情報、認証情報、インベントリの内容はログに含まれません。",
+    "settingsConnectionExportSaved": "接続ログを保存しました。ファイルをサポートに送信できます。",
+    "settingsConnectionExportFailed": "接続ログを保存できませんでした。別のフォルダーをお試しください。",
+    "settingsConnectionExportFile": "Overkot の接続ログ",
+    "dockInventoryRetryHint": "現在のインベントリを取得できません。Overkot が自動で再試行します。サポートに連絡する場合は、設定 → コネクションから接続ログをエクスポートしてください。",
+    "dockInventoryPendingHint": "Soulframe から現在のインベントリを取得するのを待っています。",
+    "dockLoginRequiredHint": "現在のインベントリを取得するには、Soulframe に再度ログインしてください。"
+  },
+  "ko": {
+    "settingsConnectionDiagnostics": "Soulframe 실시간 소지품",
+    "settingsConnectionExport": "연결 로그 내보내기…",
+    "settingsConnectionDiagnosticsHint": "최근 연결 이벤트와 오류를 컴퓨터에 저장해 고객 지원팀에 공유할 수 있습니다. 로그에는 계정 정보, 인증 정보, 소지품 내역이 포함되지 않습니다.",
+    "settingsConnectionExportSaved": "연결 로그를 저장했습니다. 파일을 고객 지원팀에 보낼 수 있습니다.",
+    "settingsConnectionExportFailed": "연결 로그를 저장할 수 없습니다. 다른 폴더를 선택해 보세요.",
+    "settingsConnectionExportFile": "Overkot 연결 로그",
+    "dockInventoryRetryHint": "실시간 소지품 정보를 불러올 수 없습니다. Overkot이 자동으로 다시 시도합니다. 도움이 필요하면 설정 → 연결에서 연결 로그를 내보내세요.",
+    "dockInventoryPendingHint": "Soulframe의 실시간 소지품 정보를 기다리는 중입니다.",
+    "dockLoginRequiredHint": "실시간 소지품 정보를 다시 불러오려면 Soulframe에 다시 로그인하세요."
+  },
+  "pl": {
+    "settingsConnectionDiagnostics": "Bieżący ekwipunek w Soulframe",
+    "settingsConnectionExport": "Eksportuj dziennik połączenia…",
+    "settingsConnectionDiagnosticsHint": "Zapisz na komputerze ostatnie zdarzenia i błędy połączenia, aby udostępnić je pomocy technicznej. Dziennik nie zawiera danych konta, danych logowania ani zawartości ekwipunku.",
+    "settingsConnectionExportSaved": "Zapisano dziennik połączenia. Możesz wysłać plik do pomocy technicznej.",
+    "settingsConnectionExportFailed": "Nie udało się zapisać dziennika połączenia. Spróbuj wybrać inny folder.",
+    "settingsConnectionExportFile": "Dziennik połączenia Overkot",
+    "dockInventoryRetryHint": "Bieżące dane ekwipunku są niedostępne. Overkot automatycznie ponowi próbę. Aby uzyskać pomoc, wyeksportuj dziennik połączenia z karty Ustawienia → Połączenia.",
+    "dockInventoryPendingHint": "Oczekiwanie na bieżące dane ekwipunku z Soulframe.",
+    "dockLoginRequiredHint": "Zaloguj się ponownie do Soulframe, aby przywrócić dostęp do bieżących danych ekwipunku."
+  },
+  "pt": {
+    "settingsConnectionDiagnostics": "Inventário do Soulframe em tempo real",
+    "settingsConnectionExport": "Exportar registro de conexão…",
+    "settingsConnectionDiagnosticsHint": "Salve os últimos eventos e erros de conexão no computador para compartilhar com o suporte. O registro exclui os dados da conta, as credenciais e o conteúdo do inventário.",
+    "settingsConnectionExportSaved": "Registro de conexão salvo. Você pode enviar o arquivo ao suporte.",
+    "settingsConnectionExportFailed": "Não foi possível salvar o registro de conexão. Tente outra pasta.",
+    "settingsConnectionExportFile": "Registro de conexão do Overkot",
+    "dockInventoryRetryHint": "O inventário em tempo real está indisponível. O Overkot tentará novamente de forma automática. Para obter ajuda, exporte o registro de conexão em Configurações → Conexões.",
+    "dockInventoryPendingHint": "Aguardando o inventário em tempo real do Soulframe.",
+    "dockLoginRequiredHint": "Entre novamente no Soulframe para recuperar o acesso ao inventário em tempo real."
+  },
+  "ru": {
+    "settingsConnectionDiagnostics": "Текущий инвентарь Soulframe",
+    "settingsConnectionExport": "Экспортировать журнал подключения…",
+    "settingsConnectionDiagnosticsHint": "Сохраните на компьютере последние события и ошибки подключения, чтобы отправить их в службу поддержки. В журнал не попадают данные аккаунта, данные для входа и содержимое инвентаря.",
+    "settingsConnectionExportSaved": "Журнал подключения сохранён. Вы можете отправить файл в службу поддержки.",
+    "settingsConnectionExportFailed": "Не удалось сохранить журнал подключения. Выберите другую папку.",
+    "settingsConnectionExportFile": "Журнал подключения Overkot",
+    "dockInventoryRetryHint": "Актуальные данные инвентаря недоступны. Overkot автоматически повторит попытку. Для обращения в поддержку экспортируйте журнал подключения в разделе Настройки → Подключения.",
+    "dockInventoryPendingHint": "Ожидание актуальных данных инвентаря из Soulframe.",
+    "dockLoginRequiredHint": "Войдите в Soulframe ещё раз, чтобы снова получать актуальные данные инвентаря."
+  },
+  "tc": {
+    "settingsConnectionDiagnostics": "Soulframe 即時物品欄",
+    "settingsConnectionExport": "匯出連線記錄…",
+    "settingsConnectionDiagnosticsHint": "將近期的連線事件和錯誤儲存到電腦，以便提供給支援團隊。記錄不含帳號資料、登入憑證或物品欄內容。",
+    "settingsConnectionExportSaved": "已儲存連線記錄。您可以將檔案傳送給支援團隊。",
+    "settingsConnectionExportFailed": "無法儲存連線記錄。請嘗試其他資料夾。",
+    "settingsConnectionExportFile": "Overkot 連線記錄",
+    "dockInventoryRetryHint": "無法取得即時物品欄資料。Overkot 會自動重試。如需協助，請前往設定 → 連接匯出連線記錄。",
+    "dockInventoryPendingHint": "正在等待 Soulframe 的即時物品欄資料。",
+    "dockLoginRequiredHint": "請重新登入 Soulframe 以恢復即時物品欄連線。"
+  },
+  "th": {
+    "settingsConnectionDiagnostics": "คลังไอเทมของ Soulframe แบบเรียลไทม์",
+    "settingsConnectionExport": "ส่งออกบันทึกการเชื่อมต่อ…",
+    "settingsConnectionDiagnosticsHint": "บันทึกเหตุการณ์และข้อผิดพลาดในการเชื่อมต่อล่าสุดลงในคอมพิวเตอร์เพื่อส่งให้ฝ่ายสนับสนุน ไฟล์นี้ไม่รวมรายละเอียดบัญชี ข้อมูลเข้าสู่ระบบ หรือรายการในคลังไอเทม",
+    "settingsConnectionExportSaved": "บันทึกไฟล์การเชื่อมต่อแล้ว คุณสามารถส่งไฟล์ให้ฝ่ายสนับสนุนได้",
+    "settingsConnectionExportFailed": "บันทึกไฟล์การเชื่อมต่อไม่ได้ ลองเลือกโฟลเดอร์อื่น",
+    "settingsConnectionExportFile": "บันทึกการเชื่อมต่อของ Overkot",
+    "dockInventoryRetryHint": "ไม่สามารถอ่านข้อมูลคลังไอเทมแบบเรียลไทม์ได้ Overkot จะลองใหม่โดยอัตโนมัติ หากต้องการความช่วยเหลือ ให้ส่งออกบันทึกการเชื่อมต่อจากการตั้งค่า → การเชื่อมต่อ",
+    "dockInventoryPendingHint": "กำลังรอข้อมูลคลังไอเทมแบบเรียลไทม์จาก Soulframe",
+    "dockLoginRequiredHint": "เข้าสู่ระบบ Soulframe อีกครั้งเพื่อเชื่อมต่อคลังไอเทมแบบเรียลไทม์อีกครั้ง"
+  },
+  "tr": {
+    "settingsConnectionDiagnostics": "Güncel Soulframe envanteri",
+    "settingsConnectionExport": "Bağlantı günlüğünü dışa aktar…",
+    "settingsConnectionDiagnosticsHint": "Son bağlantı olaylarını ve hatalarını destek ekibiyle paylaşmak için bilgisayarınıza kaydedin. Günlükte hesap bilgileri, giriş bilgileri ve envanter içeriği yer almaz.",
+    "settingsConnectionExportSaved": "Bağlantı günlüğü kaydedildi. Dosyayı destek ekibine gönderebilirsiniz.",
+    "settingsConnectionExportFailed": "Bağlantı günlüğü kaydedilemedi. Başka bir klasör deneyin.",
+    "settingsConnectionExportFile": "Overkot bağlantı günlüğü",
+    "dockInventoryRetryHint": "Güncel envantere erişilemiyor. Overkot otomatik olarak yeniden deneyecek. Yardım almak için Ayarlar → Bağlantılar bölümünden bağlantı günlüğünü dışa aktarın.",
+    "dockInventoryPendingHint": "Soulframe’den güncel envanter bekleniyor.",
+    "dockLoginRequiredHint": "Güncel envantere yeniden erişmek için Soulframe’de tekrar oturum açın."
+  },
+  "uk": {
+    "settingsConnectionDiagnostics": "Поточний інвентар Soulframe",
+    "settingsConnectionExport": "Експортувати журнал підключення…",
+    "settingsConnectionDiagnosticsHint": "Збережіть останні події та помилки підключення на комп’ютері, щоб надіслати їх у службу підтримки. Журнал не містить даних облікового запису, даних для входу чи вмісту інвентарю.",
+    "settingsConnectionExportSaved": "Журнал підключення збережено. Ви можете надіслати файл у службу підтримки.",
+    "settingsConnectionExportFailed": "Не вдалося зберегти журнал підключення. Виберіть іншу папку.",
+    "settingsConnectionExportFile": "Журнал підключення Overkot",
+    "dockInventoryRetryHint": "Актуальні дані інвентарю недоступні. Overkot автоматично повторить спробу. Щоб отримати допомогу, експортуйте журнал підключення в розділі Параметри → Підключення.",
+    "dockInventoryPendingHint": "Очікування актуальних даних інвентарю із Soulframe.",
+    "dockLoginRequiredHint": "Увійдіть у Soulframe ще раз, щоб знову отримувати актуальні дані інвентарю."
+  },
+  "zh": {
+    "settingsConnectionDiagnostics": "Soulframe 实时物品栏",
+    "settingsConnectionExport": "导出连接日志…",
+    "settingsConnectionDiagnosticsHint": "将最近的连接事件和错误保存到本机，以便发送给支持团队。日志不包含账号信息、登录凭据或物品栏内容。",
+    "settingsConnectionExportSaved": "连接日志已保存。你可以将文件发送给支持团队。",
+    "settingsConnectionExportFailed": "无法保存连接日志。请尝试其他文件夹。",
+    "settingsConnectionExportFile": "Overkot 连接日志",
+    "dockInventoryRetryHint": "无法获取实时物品栏数据。Overkot 会自动重试。如需帮助，请在设置 → 连接中导出连接日志。",
+    "dockInventoryPendingHint": "正在等待 Soulframe 的实时物品栏数据。",
+    "dockLoginRequiredHint": "请重新登录 Soulframe 以恢复实时物品栏连接。"
+  }
+}

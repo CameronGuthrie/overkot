@@ -347,6 +347,7 @@ function loadPoller(t) {
       if (name === './apiClient') return { ApiClient: class {} };
       if (name === './fileEncryption') return encryption;
       if (name === './affiliationProgress') return require('../src/modules/affiliationProgress');
+      if (name === './playerIdentity') return require('../src/modules/playerIdentity');
       return require(name);
     },
   });
@@ -355,20 +356,24 @@ function loadPoller(t) {
 
 test('poller explicit refresh shares an in-flight background request and saves its age', async t => {
   const InventoryPoller = loadPoller(t);
-  const poller = new InventoryPoller('player-a', 'fixture');
+  const events = [], report = event => events.push({ ...event });
+  const poller = new InventoryPoller('player-a', 'fixture', false, undefined, report);
   let release, count = 0;
   poller.api.fetchInventory = () => { count++; return new Promise(resolve => { release = resolve; }); };
   poller.start();
   t.after(() => poller.stop());
   const first = poller.refreshNow(), second = poller.refreshNow();
   assert.equal(first, second);
+  assert.deepEqual(events, []);
   release({ data: { PlayerLevel: 4 } });
   assert.equal((await first).ok, true);
   assert.equal(count, 1);
   assert.equal(poller.getRawInventory().PlayerLevel, 4);
   assert.ok(poller.getInventorySavedAt() > 0);
   assert.equal(poller.getLastSuccessfulPollAt(), poller.getInventorySavedAt());
-  const restored = new InventoryPoller('player-a', 'fixture');
+  const restored = new InventoryPoller('player-a', 'fixture', false, undefined, report);
+  assert.deepEqual(events, [{ ok: true }]);
+  assert.equal(restored.getLastPollError(), '');
   assert.equal(restored.getInventorySavedAt(), poller.getInventorySavedAt());
   assert.equal(restored.getLastSuccessfulPollAt(), 0);
   assert.equal(restored.isInventoryCached(), true);
@@ -376,7 +381,8 @@ test('poller explicit refresh shares an in-flight background request and saves i
 
 test('stopped or expired poller responses do not overwrite old inventory', async t => {
   const InventoryPoller = loadPoller(t);
-  const poller = new InventoryPoller('player-a', 'fixture');
+  const events = [], report = event => events.push({ ...event });
+  const poller = new InventoryPoller('player-a', 'fixture', false, undefined, report);
   let release;
   poller.api.fetchInventory = () => new Promise(resolve => { release = resolve; });
   poller.start();
@@ -386,11 +392,98 @@ test('stopped or expired poller responses do not overwrite old inventory', async
   assert.equal((await pending).ok, false);
   assert.equal(poller.getRawInventory(), null);
   assert.equal((await poller.refreshNow()).reason, 'session-unavailable');
-  const expired = new InventoryPoller('player-a', 'fixture');
+  assert.deepEqual(events, []);
+  const expired = new InventoryPoller('player-a', 'fixture', false, undefined, report);
   expired._running = true;
   expired.api.fetchInventory = async () => ({ nonceExpired: true });
   const result = await expired.refreshNow();
   assert.equal(result.reason, 'session-expired');
   assert.equal(expired.isNonceExpired(), true);
   assert.equal(expired._running, false);
+  assert.equal(expired.getLastPollError(), 'session-expired');
+  assert.deepEqual(events, [{ ok: false, reason: 'session-expired' }]);
+});
+
+test('only recognizable live inventory for the active account can replace cached data and report success', async t => {
+  const InventoryPoller = loadPoller(t);
+  const account = 'ab'.repeat(12), events = [];
+  new InventoryPoller(account, 'fixture')._processInventory({ PlayerLevel: 4 });
+  const poller = new InventoryPoller(account, 'fixture', false, undefined, event => events.push({ ...event }));
+  poller._running = true;
+  const cached = poller.getRawInventory();
+  const invalid = [{}, [], 'string', { message: 'error' }, { AccountId: account }, { MiscItems: 'invalid' },
+    { PlayerLevel: 5, Affiliations: [null] }];
+  for (const data of invalid) {
+    poller.api.fetchInventory = async () => ({ data });
+    assert.equal((await poller.refreshNow()).reason, 'refresh-failed');
+    assert.deepEqual(events.pop(), { ok: false, reason: 'invalid-inventory' });
+    assert.equal(poller.getLastPollError(), 'invalid-inventory');
+    assert.equal(poller.getRawInventory(), cached);
+    assert.equal(poller.isInventoryCached(), true);
+    assert.equal(poller.getLastSuccessfulPollAt(), 0);
+  }
+  const live = { AccountId: { $oid: account.toUpperCase() }, MiscItems: [] };
+  poller.api.fetchInventory = async () => ({ data: live });
+  assert.equal((await poller.refreshNow()).ok, true);
+  assert.equal(poller.getRawInventory(), live);
+  assert.equal(poller.isInventoryCached(), false);
+  assert.equal(poller.getLastPollError(), '');
+  assert.ok(poller.getLastSuccessfulPollAt() > 0);
+  assert.deepEqual(events, [{ ok: true }]);
+
+  poller.api.fetchInventory = async () => ({ data: { PlayerLevel: 6, AccountId: 'f'.repeat(24) } });
+  assert.equal((await poller.refreshNow()).ok, false);
+  assert.equal(poller.getLastPollError(), 'account-mismatch');
+  assert.deepEqual(events.at(-1), { ok: false, reason: 'account-mismatch' });
+  assert.equal(poller.getRawInventory(), live);
+  assert.equal(poller.getLastSuccessfulPollAt(), 0);
+  poller.api.fetchInventory = async () => ({ reason: 'network' });
+  await poller.refreshNow();
+  assert.equal(poller.getLastSuccessfulPollAt(), 0);
+});
+
+test('poll failures report only allowed categories, retain manual refresh semantics and recover', async t => {
+  const InventoryPoller = loadPoller(t);
+  const events = [], logs = [];
+  t.mock.method(console, 'log', (...args) => logs.push(args.join(' ')));
+  const poller = new InventoryPoller('private-player', 'private-session', true, undefined, event => {
+    events.push({ ...event });
+    if (event.ok) throw new Error('private observer failure');
+  });
+  poller.api.fetchInventory = async () => { throw new Error('private request URL'); };
+  poller.start();
+  t.after(() => poller.stop());
+  assert.equal((await poller.refreshNow()).reason, 'refresh-failed');
+  assert.deepEqual(events.pop(), { ok: false, reason: 'refresh-failed' });
+  for (const reason of ['network', 'timeout', 'rate-limited', 'server-error', 'http-error', 'invalid-response', 'private URL']) {
+    poller.api.fetchInventory = async () => ({ data: null, reason, error: 'private details' });
+    assert.equal((await poller.refreshNow()).reason, 'refresh-failed');
+    const safe = reason === 'private URL' ? 'refresh-failed' : reason;
+    assert.equal(poller.getLastPollError(), safe);
+    assert.deepEqual(events.pop(), { ok: false, reason: safe });
+  }
+  poller.api.fetchInventory = async () => ({ data: { PlayerLevel: 0, Extra: 'private inventory' } });
+  assert.equal((await poller.refreshNow()).ok, true);
+  assert.deepEqual(events, [{ ok: true }]);
+  assert.equal(poller.getLastPollError(), '');
+  assert.doesNotMatch(logs.join('\n'), /private/);
+});
+
+test('restarting a poller ignores late replies without cancelling the new request', async t => {
+  const InventoryPoller = loadPoller(t), events = [], replies = [];
+  const poller = new InventoryPoller('player-a', 'fixture', false, undefined, event => events.push({ ...event }));
+  poller.api.fetchInventory = () => new Promise(resolve => replies.push(resolve));
+  poller.start();
+  t.after(() => poller.stop());
+  const first = poller.refreshNow();
+  poller.stop();
+  poller.start();
+  const second = poller.refreshNow();
+  replies[0]({ nonceExpired: true });
+  assert.equal((await first).reason, 'session-unavailable');
+  assert.equal(poller.refreshNow(), second);
+  assert.deepEqual(events, []);
+  replies[1]({ data: { PlayerLevel: 1 } });
+  assert.equal((await second).ok, true);
+  assert.deepEqual(events, [{ ok: true }]);
 });

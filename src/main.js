@@ -47,6 +47,7 @@ const { createMoonsteelAlerts } = require('./modules/moonsteelAlerts');
 const { createMoonsteelAlertWindow } = require('./modules/moonsteelAlertWindow');
 const { normalizeDisplayId, displayOptions } = require('./modules/overlayDisplays');
 const { InventoryPoller, loadCachedTimers } = require('./modules/inventoryPoller');
+const { ConnectionDiagnostics, inventoryStatus, registerConnectionExport } = require('./modules/connectionDiagnostics');
 const { DataSnapshots } = require('./modules/dataSnapshots');
 const { collectInventoryNames } = require('./renderer/inventory-format');
 const { Updater, CURRENT_VERSION } = require('./modules/updater');
@@ -102,7 +103,7 @@ const { SCHEME: GAME_DATA_SCHEME } = require('./modules/gameDataImages');
 const { APP_DIR } = require('./modules/appPaths');
 const groupFinder = require('./modules/groupFinderService');
 const firebaseConfig = require('./modules/firebaseConfig');
-const { GroupFinderIdentity, createProfileSessionCheck } = require('./modules/playerIdentity');
+const { GroupFinderIdentity, createProfileSessionCheck, LIVE_SESSION_MS } = require('./modules/playerIdentity');
 const { UsageAnalytics } = require('./modules/usageAnalytics');
 const { sendUsage } = require('./modules/usageTransport');
 const { getTimerDurations, setTimerDurations } = require('./modules/timerDurations');
@@ -110,6 +111,7 @@ const { getTimerDurations, setTimerDurations } = require('./modules/timerDuratio
 // ─── Globals ──────────────────────────────────────────────
 let mainWindow = null;
 let activeInventoryPoller = null;
+const connectionDiagnostics = new ConnectionDiagnostics();
 let settingsWindow = null;
 let tutorialWindow = null;
 let focusReminder = null;
@@ -2807,6 +2809,10 @@ registerWidgetSizingIpc({ ipcMain, rendererRoot: path.join(__dirname, 'renderer'
   onChanged: () => { layoutDockedPanels(); broadcastDockConfig(); },
 });
 registerAvakotAccountIpc({ ipcMain, account: avakotAccount, rendererRoot: path.join(__dirname, 'renderer') });
+registerConnectionExport({ ipcMain, dialog: require('electron').dialog, rendererRoot: path.join(__dirname, 'renderer'),
+  getSettingsWindow: () => settingsWindow, getReport: () => connectionDiagnostics.report(appStatus),
+  getLabel: () => windowMessages(config.get('language', 'en'), ['settingsConnectionExportFile']).labels.settingsConnectionExportFile,
+});
 registerGamePathsIpc({ ipcMain, dialog: require('electron').dialog, BrowserWindow,
   rendererRoot: path.join(__dirname, 'renderer'), getResolver: () => gamePaths, config,
   onChanged: changed => {
@@ -3649,6 +3655,7 @@ async function startBackgroundLoop() {
     log('LOOP', 'Status -> waiting (looking for Soulframe.x64.exe)');
     setStatus('waiting');
     const pid = await detector.waitForProcess();
+    connectionDiagnostics.record('game-detected');
     const processObservedAt = Date.now();
     const canReadProfile = createProfileSessionCheck({ logWatcher, processObservedAt,
       getSession: () => activeInventoryPoller, isGameRunning: () => detector.isProcessRunning(pid) });
@@ -3676,6 +3683,7 @@ async function startBackgroundLoop() {
     // 2. Scan for account ID and nonce (memory-first, EE.log fallback)
     log('LOOP', 'Status -> connecting (scanning memory for credentials)');
     setStatus('connecting');
+    let connectingSince = Date.now();
     let accountId = '';
     let nonce = '';
     let scanAttempts = 0;
@@ -3685,8 +3693,13 @@ async function startBackgroundLoop() {
         break;
       }
 
-      if (logWatcher.consumeLoginSignal()) {
+      const loginSeen = logWatcher.consumeLoginSignal();
+      if (loginSeen) {
+        // A later login supersedes an earlier logout while no poller exists.
+        // A logout after this point must still invalidate the active session.
+        logWatcher.consumeLogoutSignal();
         accountId = '';
+        connectingSince = Date.now();
         log('LOOP', 'Login signal detected in EE.log -- rescanning...');
       }
 
@@ -3700,19 +3713,14 @@ async function startBackgroundLoop() {
         const logAcct = logWatcher.extractAccountId();
         if (logAcct) {
           accountId = logAcct;
-          log('LOOP', `Account ID from EE.log: ${accountId}`);
+          log('LOOP', 'Account confirmed in EE.log');
         }
       }
 
-      // Single memory scan — finds both accountId and nonce, uses EE.log accountId as fallback
-      const result = await scanner.scanForAccountAndNonce(pid, accountId);
-      if (!applyCredentialScanStatus(result)) break;
-      if (result.accountId && !accountId) {
-        accountId = result.accountId;
-        log('LOOP', `Account ID from memory: ${accountId}`);
-      } else if (result.accountId) {
-        accountId = result.accountId;
-      }
+      if (loginSeen) connectionDiagnostics.record(accountId ? 'login-seen' : 'login-unconfirmed');
+      const result = await checkGameSession(scanner, pid, accountId);
+      if (!applyCredentialScanStatus(result, Date.now() - connectingSince >= LIVE_SESSION_MS)) break;
+      if (result.accountId) accountId = result.accountId;
       if (result.nonce) {
         nonce = result.nonce;
         break;
@@ -3734,17 +3742,8 @@ async function startBackgroundLoop() {
 
     log('LOOP', 'Game session credentials found.');
 
-    // 3. Start polling
-    log('LOOP', 'Status -> connected! Starting inventory polling...');
-    setStatus('connected');
-
-    calendarAccountId = accountId;
-    calendarInventoryCached = false;
-    timerState.rawInventory = null;
-    let poller = new InventoryPoller(accountId, nonce, DEBUG, canReadProfile);
-    activeInventoryPoller = poller;
-    void playerTracking.refresh();
-    poller.start();
+    // 3. Only a live inventory response can move the dock to Connected.
+    let poller = startInventoryPolling(accountId, nonce, canReadProfile);
 
     // Monitor loop
     let needsFullRestart = false;
@@ -3767,6 +3766,7 @@ async function startBackgroundLoop() {
       // Check if the game process has exited → full restart
       if (!detector.isProcessRunning(pid)) {
         log('LOOP', 'Game closed. Stopping poller, restarting wait...');
+        connectionDiagnostics.record('process-gone');
         poller.stop();
         activeInventoryPoller = null;
         void playerTracking.refresh();
@@ -3804,7 +3804,8 @@ async function startBackgroundLoop() {
         if (config.get('widgetVisibility', {})['temper-tracker']) temperTracker.update();
         if (config.get('widgetVisibility', {})['wolf-training']) wolfTraining.update();
         if (TITLE_TRACKER_ENABLED && config.get('widgetVisibility', {})['title-tracker']) titleTracker.update();
-        setStatus('connecting');
+        if (loggedOut) connectionDiagnostics.record('logout');
+        setStatus('login-required');
 
         // Wait for a new login event before rescanning
         log('LOOP', 'Waiting for login event in EE.log...');
@@ -3816,6 +3817,9 @@ async function startBackgroundLoop() {
             break;
           }
           if (logWatcher.consumeLoginSignal()) {
+            connectionDiagnostics.record('login-seen');
+            connectingSince = Date.now();
+            setStatus('connecting');
             log('LOOP', 'Login event detected -- rescanning for new nonce...');
             relogged = true;
             break;
@@ -3844,8 +3848,8 @@ async function startBackgroundLoop() {
           const logAcct = logWatcher.extractAccountId();
           if (logAcct) accountId = logAcct;
           // Combined memory scan (gets both accountId and nonce)
-          const result = await scanner.scanForAccountAndNonce(pid, accountId);
-          if (!applyCredentialScanStatus(result)) { needsFullRestart = true; break; }
+          const result = await checkGameSession(scanner, pid, accountId);
+          if (!applyCredentialScanStatus(result, Date.now() - connectingSince >= LIVE_SESSION_MS)) { needsFullRestart = true; break; }
           if (result.accountId) accountId = result.accountId;
           if (result.nonce) { nonce = result.nonce; break; }
           await sleep(credentialScanRetryDelay());
@@ -3853,16 +3857,8 @@ async function startBackgroundLoop() {
 
         if (!accountId || !nonce) break;
 
-        log('LOOP', `Account ID for session: ${accountId}`);
         log('LOOP', 'New game session found. Resuming polling...');
-        setStatus('connected');
-        calendarAccountId = accountId;
-        calendarInventoryCached = false;
-        timerState.rawInventory = null;
-        poller = new InventoryPoller(accountId, nonce, DEBUG, canReadProfile);
-        activeInventoryPoller = poller;
-        void playerTracking.refresh();
-        poller.start();
+        poller = startInventoryPolling(accountId, nonce, canReadProfile);
         continue; // back to top of monitor loop
       }
 
@@ -3874,7 +3870,9 @@ async function startBackgroundLoop() {
       timerState.factions = poller.getFactions();
       timerState.rawInventory = poller.getRawInventory();
       calendarInventoryCached = poller.isInventoryCached();
-      pushStateToRenderer();
+      const status = inventoryStatus(poller);
+      if (status !== appStatus) setStatus(status);
+      else pushStateToRenderer();
 
       await sleep(500);
     }
@@ -3884,22 +3882,52 @@ async function startBackgroundLoop() {
 }
 
 // ─── Helpers ──────────────────────────────────────────────
-function applyCredentialScanStatus(result) {
+async function checkGameSession(scanner, pid, accountId) {
+  let result;
+  try { result = await scanner.scanForAccountAndNonce(pid, accountId); }
+  catch { /* Raw helper exceptions can contain private session details. */ }
+  if (!result || typeof result !== 'object') result = { scanError: 'scan-failed' };
+  connectionDiagnostics.sessionCheck(result.scanError, Boolean(result.nonce && (result.accountId || accountId)));
+  return result;
+}
+
+function startInventoryPolling(accountId, nonce, canReadProfile) {
+  calendarAccountId = accountId;
+  calendarInventoryCached = false;
+  timerState.rawInventory = null;
+  const poller = new InventoryPoller(accountId, nonce, DEBUG, canReadProfile, result => {
+    if (activeInventoryPoller === poller) connectionDiagnostics.pollResult(result);
+  });
+  activeInventoryPoller = poller;
+  connectionDiagnostics.record('polling');
+  if (poller.isInventoryCached()) connectionDiagnostics.record('cached-inventory');
+  void playerTracking.refresh();
+  poller.start();
+  return poller;
+}
+
+function applyCredentialScanStatus(result, delayed = false) {
   if (result.scanError === 'process-gone') return false;
   const status = result.scanError === 'permission-denied' ? 'permission-denied'
-    : result.scanError ? 'scan-failed' : 'connecting';
+    : result.scanError ? 'scan-failed'
+    : delayed && !result.nonce ? 'inventory-unavailable' : 'connecting';
   if (status !== appStatus) setStatus(status);
   return true;
 }
 
 function credentialScanRetryDelay() {
-  if (appStatus === 'permission-denied' || appStatus === 'scan-failed') return 10000;
+  if (['permission-denied', 'scan-failed', 'inventory-unavailable'].includes(appStatus)) return 10000;
   return platformSupport.platform === 'linux' ? 2000 : 100;
 }
 
 function setStatus(status) {
   log('STATUS', `${appStatus} -> ${status}`);
   appStatus = status;
+  connectionDiagnostics.record(status);
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    try { settingsWindow.webContents.send('state-update', { status }); }
+    catch { /* Settings closed during the status change. */ }
+  }
   applyOverlayMousePolicy();
   pushStateToRenderer();
   applyGameHiddenState();
@@ -3914,7 +3942,7 @@ function applyGameHiddenState() {
   const overlayFocused = isAnyOverlayWindowFocused();
   const hideWhenGameClosed = platformSupport.gameConnection && config.get('hideWhenGameClosed', true) && appStatus === 'waiting';
   const hideWhenNotFocused = platformSupport.gameFocusTracking && config.get('showOnlyWhenGameFocused', false)
-    && (appStatus === 'connected' || appStatus === 'connecting')
+    && appStatus !== 'waiting' && appStatus !== 'companion'
     && !gameFocusedActive
     && !overlayFocused && Date.now() >= mouseFocusGraceUntil;
   const shouldHide = hideWhenGameClosed || hideWhenNotFocused;

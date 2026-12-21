@@ -10,11 +10,17 @@ function inventoryMatchesAccount(inventory, accountId) {
   return typeof owner === 'string' && owner.toLowerCase() === accountId.toLowerCase();
 }
 
-function hasLiveInventory(session, now = Date.now()) {
-  if (!session?._running || !ACCOUNT_PATTERN.test(session.accountId || '') || session.isNonceExpired()
+// The dock reports inventory delivery. Identity-dependent services also
+// require a valid account and apply their own profile checks.
+function hasFreshInventory(session, now = Date.now()) {
+  if (!session?._running || session.isNonceExpired()
     || session.isInventoryCached() || !session.getRawInventory()) return false;
   const lastPoll = session.getLastSuccessfulPollAt();
   return lastPoll > 0 && now >= lastPoll && now - lastPoll <= LIVE_SESSION_MS;
+}
+
+function hasLiveInventory(session, now = Date.now()) {
+  return ACCOUNT_PATTERN.test(session?.accountId || '') && hasFreshInventory(session, now);
 }
 
 function createProfileSessionCheck({ logWatcher, processObservedAt, getSession, isGameRunning }) {
@@ -147,5 +153,5 @@ class GroupFinderIdentity {
   }
 }
 
-module.exports = { validName, profilePlayer, profileDisplayName, inventoryMatchesAccount, hasLiveInventory,
+module.exports = { validName, profilePlayer, profileDisplayName, inventoryMatchesAccount, hasLiveInventory, hasFreshInventory,
   createProfileSessionCheck, LIVE_SESSION_MS, GroupFinderIdentity };

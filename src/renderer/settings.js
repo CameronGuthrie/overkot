@@ -29,6 +29,9 @@ const configSaveWaiters = new Set();
 let layoutsSettings = null;
 let widgetSizingSettings = null;
 let dataCheckStatus = '';
+let inventoryConnectionStatus = '';
+let inventoryConnectionRevision = 0;
+let connectionExportStatus = '';
 let marketState = null;
 let marketRevision = 0;
 let marketBusy = false;
@@ -121,6 +124,8 @@ function loadTranslations() {
   }
   renderStatus();
   renderDataCheckStatus();
+  renderInventoryConnection();
+  renderConnectionExport();
   renderMarket();
   renderAvakotAccount();
   renderGamePaths();
@@ -660,9 +665,11 @@ async function loadSettings() {
   loadFailed = false;
   renderStatus();
   const revision = configRevision;
+  const connectionRevision = inventoryConnectionRevision;
   try {
     const state = await window.api.getState();
     platformSupport = state?.platformSupport || {};
+    if (connectionRevision === inventoryConnectionRevision) receiveInventoryConnection(state);
     receiveShortcutWarnings(state);
     if (revision === configRevision) receiveConfig(state?.config || {});
   } catch {
@@ -751,6 +758,57 @@ async function checkForNewData() {
     dataCheckStatus = ['updated', 'current', 'partial', 'signin'].includes(result?.status) ? result.status : 'error';
   } catch { dataCheckStatus = 'error'; }
   renderDataCheckStatus();
+}
+
+function receiveInventoryConnection(state) {
+  if (!state?.status) return;
+  inventoryConnectionRevision++;
+  if (inventoryConnectionStatus === state.status) return;
+  inventoryConnectionStatus = state.status;
+  renderInventoryConnection();
+}
+
+function renderInventoryConnection() {
+  const badge = $('#inventory-connection-status');
+  badge.hidden = !inventoryConnectionStatus;
+  $('#connection-login-hint').hidden = inventoryConnectionStatus !== 'login-required';
+  if (badge.hidden) return;
+  const [key, fallback, state] = {
+    __proto__: null,
+    waiting: ['statusWaiting', 'Waiting for game', 'waiting'],
+    connecting: ['statusConnecting', 'Connecting', 'warning'],
+    connected: ['statusConnected', 'Connected', 'connected'],
+    companion: ['statusCompanion', 'Companion mode', 'companion'],
+    'permission-denied': ['dockAccessBlocked', 'Access blocked', 'warning'],
+  }[inventoryConnectionStatus] || ['dockUnavailable', 'Inventory unavailable', 'warning'];
+  badge.textContent = tr(key, fallback);
+  badge.dataset.state = state;
+}
+
+function renderConnectionExport() {
+  const feedback = $('#connection-export-status');
+  feedback.dataset.error = String(connectionExportStatus === 'error');
+  feedback.textContent = connectionExportStatus === 'saved'
+    ? tr('settingsConnectionExportSaved', 'Connection log saved. You can send the file to support.')
+    : connectionExportStatus === 'error' ? tr('settingsConnectionExportFailed', 'Could not save the connection log. Try a different folder.') : '';
+}
+
+async function exportConnectionDiagnostics() {
+  const button = $('#btn-export-connection-log');
+  if (button.disabled) return;
+  button.disabled = true;
+  connectionExportStatus = '';
+  renderConnectionExport();
+  try {
+    const result = await window.api.exportConnectionDiagnostics();
+    if (result?.status !== 'cancelled') connectionExportStatus = result?.status === 'saved' ? 'saved' : 'error';
+  } catch {
+    // Native errors can include private file paths.
+    connectionExportStatus = 'error';
+  } finally {
+    button.disabled = false;
+    renderConnectionExport();
+  }
 }
 
 function renderMarket() {
@@ -1121,6 +1179,7 @@ function bindEvents() {
   $('#chk-tutorials-enabled').addEventListener('change', () => void setTutorialsEnabled($('#chk-tutorials-enabled').checked));
   $('#btn-replay-widget-tutorial').addEventListener('click', () => void replayTutorial($('#widget-tutorial-select').value));
   $('#btn-calendar-settings').addEventListener('click', () => window.api.openCalendarSettings());
+  $('#btn-export-connection-log').addEventListener('click', exportConnectionDiagnostics);
   $('#btn-open-market').addEventListener('click', () => window.api.openMarket());
   $('#btn-market-logout').addEventListener('click', signOutMarket);
   $('#btn-market-connection-retry').addEventListener('click', async () => {
@@ -1155,7 +1214,12 @@ document.addEventListener('DOMContentLoaded', () => {
   layoutsSettings = window.LayoutsSettings?.mount({ api: window.api, flushPending: flushPendingSettings });
   widgetSizingSettings = window.WidgetSizingSettings?.mount({ api: window.api, flushPending: flushPendingSettings });
   window.api.onConfigChanged?.(receiveConfig);
-  window.api.onStateUpdate?.(receiveShortcutWarnings);
+  window.api.onStateUpdate?.(state => {
+    receiveInventoryConnection(state);
+    if (state && ('overlayShortcutWarning' in state || 'visibilityShortcutWarning' in state || 'unavailableWidgetShortcuts' in state)) {
+      receiveShortcutWarnings(state);
+    }
+  });
   const removeDisplayListener = window.api.onOverlayDisplaysChanged?.(receiveOverlayDisplays);
   const removeMouseListener = window.api.onShortcutMouseCaptured?.(commitMouseShortcut);
   window.api.onMarketChanged?.(snapshot => { marketRevision++; marketState = snapshot; marketError = ''; renderMarket(); });

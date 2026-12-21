@@ -18,6 +18,7 @@ test('cached ancestor inventory is tagged with its account and never reused for 
       if (name === './apiClient') return { ApiClient: class {} };
       if (name === './fileEncryption') return encryption;
       if (name === './affiliationProgress') return require('../src/modules/affiliationProgress');
+      if (name === './playerIdentity') return require('../src/modules/playerIdentity');
       return require(name);
     },
   });

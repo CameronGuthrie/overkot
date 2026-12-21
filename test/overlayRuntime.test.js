@@ -1083,6 +1083,11 @@ test('scanner failures have explicit states, slow retry, recovery, and process-e
   assert.equal(run('applyCredentialScanStatus({})'), true);
   assert.equal(run('appStatus'), 'connecting');
   assert.equal(run('credentialScanRetryDelay()'), 2000);
+  assert.equal(run('applyCredentialScanStatus({}, true)'), true);
+  assert.equal(run('appStatus'), 'inventory-unavailable');
+  assert.equal(run('credentialScanRetryDelay()'), 10000);
+  assert.equal(run('applyCredentialScanStatus({nonce: "fixture"}, true)'), true);
+  assert.equal(run('appStatus'), 'connecting', 'Session readiness alone cannot turn the dock green');
   assert.equal(run('applyCredentialScanStatus({scanError: "process-gone"})'), false);
   run('platformSupport.platform = "win32"');
   assert.equal(run('credentialScanRetryDelay()'), 100);
@@ -1097,7 +1102,7 @@ test('the dock exposes process denial and shortcut failure through visible statu
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/widget-icons.js'), 'utf8'), context);
   context.window.WidgetIcons = context.WidgetIcons;
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/renderer.js'), 'utf8'), context);
-  vm.runInContext('currentStatus = "permission-denied"; overlayShortcutWarning = "Click-through is off."; config = { overlayVisibilityHotkey: "Ctrl+F2" }; renderStatus();', context);
+  vm.runInContext('platformSupport.platform = "linux"; currentStatus = "permission-denied"; overlayShortcutWarning = "Click-through is off."; config = { overlayVisibilityHotkey: "Ctrl+F2" }; renderStatus();', context);
   assert.match(elements.get('#dock-status-text').textContent, /Access blocked/);
   assert.match(elements.get('#dock-status').title, /process permissions/);
   assert.match(elements.get('#dock-status').title, /Click-through is off/);
@@ -1105,4 +1110,13 @@ test('the dock exposes process denial and shortcut failure through visible statu
   assert.match(elements.get('#dock-status').attributes['aria-label'], /process permissions/);
   assert.match(elements.get('#dock-status-announcement').textContent, /Access blocked\. Click-through is off/);
   assert.equal(elements.get('#dock-status').dataset.status, 'warning');
+  vm.runInContext('applyState({status: "connected", overlayShortcutWarning: "Click-through is off."})', context);
+  assert.equal(elements.get('#dock-status').dataset.status, 'connected');
+  assert.match(elements.get('#dock-status').title, /Live Soulframe inventory is connected/);
+  assert.match(elements.get('#dock-status').title, /Click-through is off/);
+  vm.runInContext('applyState({status: "inventory-unavailable"})', context);
+  assert.equal(elements.get('#dock-status').dataset.status, 'inventory-unavailable');
+  assert.match(elements.get('#dock-status').title, /Settings → Connections/);
+  vm.runInContext('applyState({status: "login-required"})', context);
+  assert.match(elements.get('#dock-status').title, /Sign in to Soulframe again/);
 });

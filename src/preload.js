@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('api', {
   gamePathsGet: () => ipcRenderer.invoke('game-paths:get'),
   gamePathsChoose: kind => ipcRenderer.invoke('game-paths:choose', kind),
   gamePathsSave: values => ipcRenderer.invoke('game-paths:save', values),
+  exportConnectionDiagnostics: () => ipcRenderer.invoke('connections:export'),
   onConfigChanged: (callback) => {
     ipcRenderer.on('config-changed', (_e, data) => callback(data));
   },
