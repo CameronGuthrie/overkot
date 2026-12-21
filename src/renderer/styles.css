@@ -1620,6 +1620,8 @@ body.edge-dock {
 .edge-dock .dock-status[data-status='companion'] .dock-status-dot { background: var(--accent-blue); }
 .edge-dock .dock-status[data-status='connecting'] .dock-status-dot { animation: dock-connecting 1.6s ease-in-out infinite; }
 .edge-dock .dock-status[data-status='warning'] .dock-status-dot,
+.edge-dock .dock-status[data-status='inventory-unavailable'] .dock-status-dot,
+.edge-dock .dock-status[data-status='login-required'] .dock-status-dot,
 .edge-dock .dock-status[data-status='permission-denied'] .dock-status-dot,
 .edge-dock .dock-status[data-status='scan-failed'] .dock-status-dot { background: #eaa067; }
 .edge-dock .dock-divider {

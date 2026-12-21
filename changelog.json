@@ -1,13 +1,21 @@
 {
   "versions": [
     {
+      "version": "v0.0.34",
+      "changes": [
+        "The dock now turns green and shows Connected only after Overkot receives live inventory from Soulframe.",
+        "If Overkot can’t establish a connection, the dock now shows Inventory unavailable while Overkot keeps trying.",
+        "Fixed an issue that could leave Overkot waiting for another login after you’d already signed back in.",
+        "Click the dock status to open Settings → Connections, where you can check your live inventory status and export a connection log for support. The log excludes account details, credentials and inventory contents."
+      ]
+    },
+    {
       "version": "v0.0.33",
       "changes": [
         "Fixed Envoy name verification in Avakot Market. With Soulframe running and your accounts linked, Market Settings now checks your logged-in Envoy name automatically. If it matches, you can skip forum verification.",
         "When your Envoy name needs verification, Manage account in Sell from inventory now opens Market Settings → Verification inside Overkot.",
         "Refreshing game data manually now checks for updated translations in your selected language, even when the cached translations are still valid.",
-        "Corrected the names of Nasilk-Urytes-III and Ceptet’s Carapace and restored the missing Cloudswell description.",
-        "Updated the crafting requirements for The Royal Tines to 10 Scrap Brass, 15 Knotwood and 2 River Pearls."
+        "Corrected the names of Nasilk-Urytes-III and Ceptet’s Carapace and restored the missing Cloudswell description."
       ]
     },
     {

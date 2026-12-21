@@ -29,6 +29,12 @@ Already cloned the repo? Run `git submodule update --init --recursive` to fetch 
 
 In **Settings → Hotkeys**, you can bind a key combination to open or close an enabled widget. Mini-Map has bindings to expand and shrink the map, zoom, and center on the player. The Player widget has bindings for its four tabs. These shortcuts start unbound.
 
+## Troubleshoot a game connection
+
+The dock turns green after Overkot receives live inventory from Soulframe. A saved inventory snapshot can be visible while Overkot is still connecting. Brief interruptions keep the green indicator for up to 90 seconds after the last successful update. Signing out or an expired session clears it immediately.
+
+If inventory stays unavailable, click the dock status or open **Settings → Connections → Export connection log** before closing Overkot. Save the text file, review it, and share it with support if needed. It contains recent events from this run, error categories and update counts. It excludes account details, credentials, inventory contents, file paths and raw game logs. Overkot does not upload this file.
+
 ## Build a package
 
 Run a build on its target operating system. Each command writes the package and a `.sha256` checksum to `dist/`. Build one format at a time because the commands share a staging directory.

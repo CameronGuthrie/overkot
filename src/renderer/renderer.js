@@ -435,10 +435,20 @@ function renderStatus() {
     case 'connected': text = translations.statusConnected || 'Connected'; hint = dockText('dockConnectedHint', 'Live Soulframe inventory is connected.'); break;
     case 'connecting':
       text = translations.statusConnecting || 'Connecting';
-      hint = platformSupport.platform === 'linux' ? 'Linux game connection is experimental. Check game process access and your game log location if inventory stays unavailable.' : translations.pleaseLogin || 'Log in to Soulframe.';
+      hint = dockText('dockInventoryPendingHint', 'Waiting for live inventory from Soulframe.');
       break;
-    case 'permission-denied': text = dockText('dockAccessBlocked', 'Access blocked'); hint = 'Linux process permissions prevent reading Soulframe. Market, Wiki, Map and Calendar remain available. Overkot will retry automatically.'; break;
-    case 'scan-failed': text = dockText('dockUnavailable', 'Inventory unavailable'); hint = 'Could not read the running game session. Overkot will retry automatically.'; break;
+    case 'login-required':
+      text = dockText('dockUnavailable', 'Inventory unavailable');
+      hint = dockText('dockLoginRequiredHint', 'Sign in to Soulframe again to reconnect live inventory.');
+      break;
+    case 'permission-denied':
+    case 'scan-failed':
+    case 'inventory-unavailable':
+      text = currentStatus === 'permission-denied' ? dockText('dockAccessBlocked', 'Access blocked') : dockText('dockUnavailable', 'Inventory unavailable');
+      hint = currentStatus === 'permission-denied' && platformSupport.platform === 'linux'
+        ? 'Linux process permissions prevent reading Soulframe. Market, Wiki, Map and Calendar remain available. Overkot will retry automatically.'
+        : dockText('dockInventoryRetryHint', 'Live inventory is unavailable. Overkot will retry automatically. Export the connection log from Settings → Connections for help.');
+      break;
     case 'companion': text = translations.statusCompanion || 'Companion mode'; hint = translations.companionHint || 'Market, Wiki, Map and Calendar are ready. Live inventory is not available on this platform.'; break;
     default: text = translations.statusWaiting || 'Waiting for Soulframe'; hint = translations.pleaseLaunch || 'Launch Soulframe to connect live inventory.';
   }
@@ -448,7 +458,7 @@ function renderStatus() {
   const visibilityHotkey = config.overlayVisibilityHotkey || 'Shift+F2';
   hint += '\n' + dockText('dockHotkeys', '{interaction}: interact · {visibility}: show / hide overlay', { interaction: interactionHotkey, visibility: visibilityHotkey });
   hint += '\n' + dockText('dockArrangeHint', 'Hold Shift to arrange widgets.');
-  $('#dock-status').dataset.status = warning ? 'warning' : currentStatus;
+  $('#dock-status').dataset.status = warning && currentStatus !== 'connected' ? 'warning' : currentStatus;
   $('#dock-status').title = `${text}\n${hint}`;
   $('#dock-status').setAttribute('aria-label', `${text}. ${hint}. Open Settings.`);
   $('#dock-status-text').textContent = text;
@@ -460,7 +470,7 @@ function renderStatus() {
 function bindEvents() {
   bindDockIconReordering();
   $('#brand-btn').addEventListener('click', () => window.api.openChangelog());
-  $('#dock-status').addEventListener('click', () => window.api.openSettings());
+  $('#dock-status').addEventListener('click', () => window.api.openSettings('connections'));
   $('#settings-btn').addEventListener('click', () => window.api.openSettings());
   $('#add-widgets-btn').addEventListener('click', () => window.api.openWidgets());
   $('#dock-empty').addEventListener('click', () => window.api.openWidgets());

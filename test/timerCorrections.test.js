@@ -56,6 +56,7 @@ test('Blessed Meeting uses the server expiry and is never synthesized from its t
       if (name === './apiClient') return { ApiClient: class {} };
       if (name === './fileEncryption') return {};
       if (name === './affiliationProgress') return require('../src/modules/affiliationProgress');
+      if (name === './playerIdentity') return require('../src/modules/playerIdentity');
       return require(name);
     },
   });

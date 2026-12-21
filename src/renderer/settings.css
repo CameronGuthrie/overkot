@@ -71,7 +71,8 @@ body { background: var(--bg-panel); }
 .hotkey-capture[aria-pressed='true'] { border-color: var(--theme-accent); color: var(--theme-accent); background: var(--theme-accent-soft); }
 .settings-badge { display: inline-flex; max-width: 100%; padding: 2px 7px; border: 1px solid var(--theme-border); border-radius: 10px; color: var(--text-muted); font-size: 10px; line-height: 15px; }
 .settings-badge[data-state='found'], .settings-badge[data-state='signed-in'] { color: var(--theme-accent); }
-.settings-badge[data-state='missing'] { color: var(--accent-yellow); }
+.settings-badge[data-state='connected'] { color: var(--accent-green); }
+.settings-badge[data-state='missing'], .settings-badge[data-state='warning'] { color: var(--accent-yellow); }
 .settings-account-details { margin: 13px 0; font-size: 12px; line-height: 1.55; }
 .settings-account-details > div { display: flex; flex-wrap: wrap; gap: 3px 14px; padding: 5px 0; }
 .settings-account-details dt { flex: 0 1 160px; color: var(--text-muted); }

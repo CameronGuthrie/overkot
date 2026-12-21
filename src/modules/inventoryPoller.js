@@ -5,10 +5,23 @@
 
 const { ApiClient } = require('./apiClient');
 const fs = require('fs');
-const os = require('os');
 const { INVENTORY_CACHE_PATH } = require('./appPaths');
 const { deriveCacheKey, encryptData, decryptData } = require('./fileEncryption');
 const { dailyAffiliationProgress } = require('./affiliationProgress');
+const { inventoryMatchesAccount } = require('./playerIdentity');
+
+const API_FAILURES = new Set(['timeout', 'network', 'rate-limited', 'server-error', 'http-error', 'invalid-response']);
+
+// New players may have no items. Require at least one recognizable section or
+// balance, so an error object or an account ID alone cannot replace a snapshot.
+function hasInventoryData(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  return ['PlayerLevel', 'DailyAffiliation', 'DailyAffiliationOde', 'RegularCredits', 'PremiumCredits']
+    .some(key => Number.isSafeInteger(data[key]) && data[key] >= 0)
+    || ['ExpiryTimeTrackers', 'Affiliations', 'PendingRecipes', 'Consumables', 'MiscItems', 'Ancestors',
+      'Melee', 'LongGuns', 'Pistols', 'Suits', 'XPInfo', 'RawUpgrades', 'Upgrades', 'KubrowPets']
+      .some(key => Array.isArray(data[key]));
+}
 
 class InventoryPoller {
   /**
@@ -16,11 +29,13 @@ class InventoryPoller {
    * @param {string} nonce
    * @param {boolean} debug
    * @param {(session: InventoryPoller, accountId: string) => boolean} canReadProfile
+   * @param {(result: {ok: boolean, reason?: string}) => void} [onPollResult] Receives only safe outcome codes.
    */
-  constructor(accountId, nonce, debug = false, canReadProfile = () => false) {
+  constructor(accountId, nonce, debug = false, canReadProfile = () => false, onPollResult) {
     this.accountId = accountId;
     this.nonce = nonce;
     this.debug = debug;
+    this._onPollResult = onPollResult;
     this.api = new ApiClient({ canReadProfile: id => canReadProfile(this, id) });
     /** @type {Array<{tag: string, expiryTime: number}>} */
     this._timers = [];
@@ -37,8 +52,10 @@ class InventoryPoller {
     this._timeoutId = null;
     this._nonceExpired = false;
     this._lastSuccessfulPollAt = 0;
+    this._lastPollError = '';
     this._inventorySavedAt = 0;
     this._pendingPoll = null;
+    this._generation = 0;
     this._cacheKey = deriveCacheKey();
 
     // Try to restore cached timers from disk
@@ -58,14 +75,19 @@ class InventoryPoller {
 
   /** Start polling in the background. */
   start() {
+    if (this._running || this._nonceExpired) return;
+    this._lastSuccessfulPollAt = 0;
+    this._lastPollError = '';
     this._running = true;
-    this._log(`Starting (account=${this.accountId.slice(0,8)}..., randomised interval 2-7s)`);
+    this._log('Starting inventory polling');
     this._tick(); // immediate first poll
   }
 
   /** Stop polling. */
   stop() {
     this._running = false;
+    this._generation++;
+    this._pendingPoll = null;
     if (this._timeoutId) clearTimeout(this._timeoutId);
   }
 
@@ -98,6 +120,10 @@ class InventoryPoller {
     return this._lastSuccessfulPollAt;
   }
 
+  getLastPollError() {
+    return this._lastPollError;
+  }
+
   /** Timestamp of the displayed inventory, including a restored disk snapshot. */
   getInventorySavedAt() {
     return this._inventorySavedAt;
@@ -113,40 +139,58 @@ class InventoryPoller {
 
   _requestInventory() {
     if (this._pendingPoll) return this._pendingPoll;
-    this._pendingPoll = this._fetchInventory().finally(() => { this._pendingPoll = null; });
+    const generation = this._generation;
+    this._pendingPoll = this._fetchInventory(generation).finally(() => {
+      if (generation === this._generation) this._pendingPoll = null;
+    });
     return this._pendingPoll;
   }
 
-  async _fetchInventory() {
+  _pollResult(reason = '') {
+    this._lastPollError = reason;
+    this._log(reason ? `Inventory poll failed (${reason})` : 'Inventory received');
+    // Keep diagnostic detail separate from the existing manual refresh contract.
+    try { this._onPollResult?.(reason ? { ok: false, reason } : { ok: true }); }
+    catch { this._log('Could not report inventory status'); }
+    if (!reason) return { ok: true };
+    return { ok: false, reason: reason === 'session-expired' ? reason : 'refresh-failed' };
+  }
+
+  async _fetchInventory(generation = this._generation) {
+    let result;
     try {
-      const result = await this.api.fetchInventory(this.accountId, this.nonce);
-      // A response belonging to a stopped session must not overwrite the cache.
-      if (!this._running) return { ok: false, reason: 'session-unavailable' };
-      if (result?.nonceExpired) {
-        this._nonceExpired = true;
-        this.stop();
-        this._log('Nonce expired (INVALID_NONCE / Log-in expired) -- stopping poller');
-        return { ok: false, reason: 'session-expired' };
-      }
-      if (result?.data && typeof result.data === 'object' && !Array.isArray(result.data)) {
-        this._processInventory(result.data);
-        this._lastSuccessfulPollAt = this._inventorySavedAt;
-        this._log(`Poll OK -- ${this._timers.length} timer(s) active`);
-        return { ok: true };
-      }
-      this._log('Poll returned null/empty inventory');
-    } catch (e) {
-      this._log(`Poll error: ${e.message}`);
+      result = await this.api.fetchInventory(this.accountId, this.nonce);
+    } catch { /* Exception messages can include the full request URL. */ }
+    if (!this._running || generation !== this._generation) return { ok: false, reason: 'session-unavailable' };
+    const reason = result?.reason;
+    if (result?.nonceExpired || reason === 'session-expired') {
+      this._nonceExpired = true;
+      this.stop();
+      return this._pollResult('session-expired');
     }
-    return { ok: false, reason: 'refresh-failed' };
+    if (!result?.data || reason) {
+      return this._pollResult(API_FAILURES.has(reason) ? reason : 'refresh-failed');
+    }
+    if (!hasInventoryData(result.data)) return this._pollResult('invalid-inventory');
+    if (Object.hasOwn(result.data, 'AccountId') && !inventoryMatchesAccount(result.data, this.accountId)) {
+      // Later network failures cannot restore an earlier owner's live status.
+      this._lastSuccessfulPollAt = 0;
+      return this._pollResult('account-mismatch');
+    }
+    try {
+      this._processInventory(result.data);
+    } catch { return this._pollResult('invalid-inventory'); }
+    this._lastSuccessfulPollAt = this._inventorySavedAt;
+    return this._pollResult();
   }
 
   // ─── Internal ──────────────────────────────────────────
   async _tick() {
     if (!this._running) return;
+    const generation = this._generation;
     await this._requestInventory();
 
-    if (this._running) {
+    if (this._running && generation === this._generation) {
       const interval = this._randomInterval();
       this._log(`Next poll in ${(interval / 1000).toFixed(1)}s`);
       this._timeoutId = setTimeout(() => this._tick(), interval);
@@ -159,11 +203,6 @@ class InventoryPoller {
    * @param {object} inv
    */
   _processInventory(inv) {
-    // Store the full raw inventory for future features
-    this._rawInventory = inv;
-    this._inventoryFromCache = false;
-    this._inventorySavedAt = Date.now();
-
     const nowSecs = Math.floor(Date.now() / 1000);
     const timers = [];
 
@@ -234,26 +273,29 @@ class InventoryPoller {
       }
     }
 
-    this._timers = timers;
-
     // 5. Both server values are REMAINING balances. The allowance depends on
     // the player's rank; keep the exact balance even when the rank is missing.
-    this._dailyAffiliation = dailyAffiliationProgress(inv);
-    this._dailyAffiliationOde = dailyAffiliationProgress(inv, 'DailyAffiliationOde');
+    const dailyAffiliation = dailyAffiliationProgress(inv);
+    const dailyAffiliationOde = dailyAffiliationProgress(inv, 'DailyAffiliationOde');
 
     // 6. Affiliations (faction standing). Keep all entries so non-initiated
     //    syndicates (e.g. OdeSyndicate / Ode Infamy) can be tracked too.
     //    Renderers filter by tag.
-    if (Array.isArray(inv.Affiliations)) {
-      this._factions = inv.Affiliations.map(a => ({
-        tag: a.Tag,
-        standing: a.Standing || 0,
-        title: a.Title || 0,
-        initiated: a.Initiated === true,
-      }));
-    }
+    const factions = Array.isArray(inv.Affiliations) ? inv.Affiliations.map(a => ({
+      tag: a.Tag,
+      standing: a.Standing || 0,
+      title: a.Title || 0,
+      initiated: a.Initiated === true,
+    })) : null;
 
-    // Persist to disk for cross-restart recovery
+    // Commit only after every derived value has been read successfully.
+    this._timers = timers;
+    this._dailyAffiliation = dailyAffiliation;
+    this._dailyAffiliationOde = dailyAffiliationOde;
+    this._factions = factions;
+    this._rawInventory = inv;
+    this._inventoryFromCache = false;
+    this._inventorySavedAt = Date.now();
     this._saveCache();
   }
 
@@ -272,8 +314,8 @@ class InventoryPoller {
       const plaintext = JSON.stringify(data);
       const encrypted = encryptData(plaintext, this._cacheKey);
       fs.writeFileSync(INVENTORY_CACHE_PATH, encrypted);
-    } catch (e) {
-      this._log(`Cache save failed: ${e.message}`);
+    } catch {
+      this._log('Cache save failed');
     }
   }
 
@@ -294,7 +336,7 @@ class InventoryPoller {
         // Only restore timers that haven't expired
         this._timers = data.timers.filter(t => t.expiryTime > nowSecs);
         if (this._timers.length > 0) {
-          this._log(`Restored ${this._timers.length} cached timer(s) from encrypted cache`);
+          this._log('Restored cached timers');
         }
       }
       if (Array.isArray(data.factions)) {
@@ -309,8 +351,8 @@ class InventoryPoller {
         this._inventoryFromCache = true;
         this._inventorySavedAt = Number.isFinite(data.savedAt) ? data.savedAt : 0;
       }
-    } catch (e) {
-      this._log(`Cache load failed: ${e.message}`);
+    } catch {
+      this._log('Cache load failed');
     }
   }
 
