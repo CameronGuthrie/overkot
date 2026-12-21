@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "v0.0.33",
+      "changes": [
+        "Fixed Envoy name verification in Avakot Market. With Soulframe running and your accounts linked, Market Settings now checks your logged-in Envoy name automatically. If it matches, you can skip forum verification.",
+        "When your Envoy name needs verification, Manage account in Sell from inventory now opens Market Settings → Verification inside Overkot.",
+        "Refreshing game data manually now checks for updated translations in your selected language, even when the cached translations are still valid.",
+        "Corrected the names of Nasilk-Urytes-III and Ceptet’s Carapace and restored the missing Cloudswell description.",
+        "Updated the crafting requirements for The Royal Tines to 10 Scrap Brass, 15 Knotwood and 2 River Pearls."
+      ]
+    },
+    {
       "version": "v0.0.32",
       "changes": [
         "Restored dungeon maps on the Mini-Map and expanded map after the Soulframe Preludes 17.5 update.",
