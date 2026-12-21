@@ -254,6 +254,10 @@
     }
   }
 
+  function tradingRestricted() {
+    return ['LISTING_RESTRICTED', 'SUSPENDED', 'BANNED'].includes(state.user?.restrictionState);
+  }
+
   function tradeGate() {
     if (!stateLoaded) return stateLoadError || tr('marketUiLoadingYourAccountAndInventory', 'Loading your account and inventory…');
     if (!state.authenticated && state.accountConnection?.signedIn) {
@@ -261,7 +265,7 @@
     }
     if (!state.authenticated) return tr('marketUiSignInToPublishAListing', 'Sign in to publish a listing from your inventory.');
     if (state.trading?.tradingDisabled) return tr('marketUiTradingIsTemporarilyUnavailableOnAvakot', 'Trading is temporarily unavailable on Avakot Market.');
-    if (['LISTING_RESTRICTED', 'SUSPENDED', 'BANNED'].includes(state.user?.restrictionState)) {
+    if (tradingRestricted()) {
       return tr('marketUiYourMarketAccountHasATrading', 'Your market account has a trading restriction. Check your account on Avakot Market.');
     }
     if (!state.user?.inGameVerified || state.user?.envoyNameReverificationRequired) return tr('marketUiVerifyYourEnvoyNameOnAvakot', 'Verify your Envoy name on Avakot Market before publishing listings.');
@@ -607,8 +611,18 @@
         if (stateLoadError) notice.append(button(tr('marketUiRetry', 'Retry'), 'text-button', () => void refresh()));
       } else if (!state.authenticated && !state.accountConnection?.busy) {
         notice.append(button(state.accountConnection?.signedIn ? tr('marketUiOpenConnections', 'Open Connections') : tr('marketUiSignIn', 'Sign in'), 'text-button', showAccount));
+      } else if (state.authenticated && !state.trading?.tradingDisabled) {
+        const label = tr('marketUiManageAccount', 'Manage account ↗');
+        if (document.body.classList.contains('inventory-embedded') && !tradingRestricted()) {
+          // Check the same Market session that owns this inventory view.
+          const link = node('a', 'text-button', label);
+          link.href = '/settings?section=verification';
+          link.target = '_top';
+          notice.append(' ', link);
+        } else {
+          notice.append(button(label, 'text-button', () => openWebsite('account')));
+        }
       }
-      else if (state.authenticated && !state.trading?.tradingDisabled) notice.append(button(tr('marketUiManageAccount', 'Manage account ↗'), 'text-button', () => openWebsite('account')));
     }
     const query = $('inventory-search').value.trim().toLocaleLowerCase();
     const category = $('inventory-category').value;

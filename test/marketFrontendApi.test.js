@@ -56,7 +56,8 @@ test('the upstream marketplace catalogue, search, counters, details and ordinary
     ['PATCH', '/v1/me/trade-modal-prefs'], ['PATCH', '/v1/me/password'], ['PATCH', '/v1/me/email'],
     ['PATCH', '/v1/me/avatar'], ['PATCH', '/v1/me/name-color'], ['GET', '/v1/me/availability'],
     ['PATCH', '/v1/me/availability'], ['POST', '/v1/me/activity'], ['POST', '/v1/me/presence'],
-    ['GET', '/v1/me/verification/status'], ['POST', '/v1/me/verification/request'], ['DELETE', '/v1/me/verification'],
+    ['GET', '/v1/me/verification/status'], ['POST', '/v1/me/verification/overkot'],
+    ['POST', '/v1/me/verification/request'], ['DELETE', '/v1/me/verification'],
     ['GET', '/v1/me/blocks'], ['POST', '/v1/me/blocks'], ['DELETE', '/v1/me/blocks/blocked-user'],
     ['GET', '/v1/me/listings?state=active'], ['GET', '/v1/me/listings/history'], ['POST', '/v1/me/listings'],
     ['PATCH', '/v1/me/listings/listing-id'], ['POST', '/v1/me/listings/bulk'],
@@ -74,6 +75,23 @@ test('the upstream marketplace catalogue, search, counters, details and ordinary
     assert.equal(result.status, 200, `${method} ${path}`);
     assert.ok(f.calls.some(call => call.route === path.slice(4)), `${method} ${path} reached the transport`);
   }
+});
+
+test('Overkot verification accepts only an authenticated check with no supplied identity', async () => {
+  const f = fixture();
+  const path = '/v1/me/verification/overkot';
+  for (const method of ['GET', 'PATCH', 'DELETE']) {
+    assert.equal((await f.run({ path, method })).status, 403);
+  }
+  for (const body of [{ displayName: 'OtherEnvoy' }, '{"accountId":"another-account"}']) {
+    assert.equal((await f.run({ path, method: 'POST', body })).status, 400);
+  }
+  assert.equal((await f.run({ path: path + '?name=OtherEnvoy', method: 'POST' })).status, 400);
+  assert.equal((await f.run({ path: '/v1/me/verification/confirm', method: 'POST' })).status, 403);
+  assert.deepEqual(f.calls, []);
+  f.market.token = null;
+  assert.equal((await f.run({ path, method: 'POST', body: {} })).status, 401);
+  assert.deepEqual(f.calls, ['initialize']);
 });
 
 test('path validation blocks traversal, credential routes and administrative access before network or initialization', async () => {

@@ -16,6 +16,15 @@ linked yet, use **Manage account** to connect it, then **Retry Market connection
 Market signs in automatically with that verified connection. It never guesses a
 Market identity from your email or display name.
 
+To verify your Envoy name, log in to Soulframe with Overkot running and open
+**Market Settings → Verification**. If verification is needed, **Manage account**
+in **Sell from inventory** opens this page in the same Market session. Market
+automatically checks the name Overkot detected for your linked account. If the
+game was still connecting, select **Check with Overkot** once the Envoy appears
+in Overkot Connections. Spelling and punctuation must match, but case can differ.
+If the names differ, check the active character and the name in your Market
+profile. The Soulframe forums remain available as a fallback.
+
 The desktop always adds **Sell from inventory** to the shared sidebar.
 It opens the existing inventory picker and prefilled listing composer
 inside the Market window. The signed-in Market Envoy must match the current
@@ -66,6 +75,12 @@ account service using its pinned service signing key, then issues its ordinary
 session. Both servers recheck connection ownership and account restrictions.
 No central bearer credential is sent to Market, and neither credential nor grant
 reaches a renderer.
+
+Both the desktop bridge and the Market API's native session permissions must
+allow `POST /v1/me/verification/overkot`. The request takes an empty JSON object.
+Market asks the account service for the [live Overkot observation](avakot-account.md)
+associated with the authenticated Market user. The observation expires within
+two minutes. Successful verification updates the account used for inventory sales.
 
 The Market token stays in memory; independent saved Market sessions are not
 restored. Restarting Overkot derives a fresh session from the saved central

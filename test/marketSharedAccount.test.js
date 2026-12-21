@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { MarketService } = require('../src/modules/marketService');
 const { MarketAccountConnection } = require('../src/modules/marketAccountConnection');
+const { requestMarketFrontend } = require('../src/modules/marketFrontendApi');
 
 const grant = 'g'.repeat(43), token = 'm'.repeat(43);
 const session = sessionToken => ({ sessionToken, expiresAt: new Date(Date.now() + 900_000).toISOString() });
@@ -80,6 +81,40 @@ test('grant exchange authenticates only after the real Market account response a
   assert.equal(f.calls.find(call => call.route === 'me').headers.Authorization, 'Bearer ' + token);
   assert.deepEqual(f.store.saves, []);
   for (const secret of [grant, token, 'private-integration-key']) assert.equal(JSON.stringify({ result, events: f.events }).includes(secret), false);
+});
+
+test('Market Settings checks the linked Envoy and refreshes inventory permissions only after a match', async t => {
+  let verified = false;
+  const user = () => ({ displayHandle: 'TestEnvoy', inGameVerified: verified, envoyNameReverificationRequired: !verified });
+  const f = fixture(t, { respond: call => {
+    if (call.route === 'me') return response({ data: { id: 'market-user', attributes: user() } });
+    if (call.route === 'me/verification/overkot') {
+      const overkotVerification = verified ? { state: 'VERIFIED', resolvedName: 'TestEnvoy' }
+        : { state: 'NAME_MISMATCH', resolvedName: 'OtherEnvoy' };
+      return response({ data: { id: 'market-user', attributes: { ...user(), overkotVerification } } });
+    }
+  } });
+  const game = { isNonceExpired: () => false, isInventoryCached: () => false, getRawInventory: () => ({}) };
+  f.market.getSession = () => game;
+  await f.market.loginWithAccountGrant(grant);
+  assert.equal(f.market.snapshot().canTrade, false);
+  const check = () => requestMarketFrontend(f.market, { method: 'POST', path: '/v1/me/verification/overkot', body: {} });
+  const mismatch = await check();
+  assert.equal(mismatch.status, 200);
+  assert.deepEqual(mismatch.body.data.attributes.overkotVerification, { state: 'NAME_MISMATCH', resolvedName: 'OtherEnvoy' });
+  assert.equal(f.market.snapshot().canTrade, false);
+  verified = true;
+  const match = await check();
+  assert.equal(match.body.data.attributes.overkotVerification.state, 'VERIFIED');
+  assert.equal(f.market.snapshot().canTrade, true);
+  const checks = f.calls.filter(call => call.route.startsWith('me/verification/'));
+  assert.equal(checks.length, 2);
+  for (const call of checks) {
+    assert.equal(call.url, 'https://api.avakot.market/v1/me/verification/overkot');
+    assert.equal(call.method, 'POST');
+    assert.equal(call.headers.Authorization, 'Bearer ' + token);
+    assert.deepEqual(call.body, {});
+  }
 });
 
 test('shared mode never persists its derived Market token when the remember setting changes', async t => {

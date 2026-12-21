@@ -37,7 +37,8 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const item = { id: 'smoke-thread', slug: 'smoke-moonsteel-thread', name: 'Smoke Moonsteel Thread', category: 'resource',
   maxQuantity: 999, acceptedQuantityMax: 999, tradeable: true, imageUrl: GAME_IMAGE_BASE + '/SF/Interface/Graphics/Smoke/Thread.png' };
 const account = { id: 'smoke-envoy', displayHandle: 'SmokeEnvoy', handleSlug: 'smoke-envoy', platform: 'PC',
-  inGameVerified: true, restrictionState: 'NONE', roles: [], emailVerified: true, createdAt: '2026-01-01T00:00:00Z' };
+  inGameVerified: false, restrictionState: 'NONE', roles: [], emailVerified: true, createdAt: '2026-01-01T00:00:00Z' };
+let observedEnvoy = null;
 const row = { key: 'smoke-thread-row', itemId: item.id, name: item.name, category: item.category,
   quantity: 12, availableQuantity: 12, maxQuantity: 999, canList: true, warnings: [], attributes: {}, imageUrl: item.imageUrl };
 const blade = { id: 'smoke-blade', name: 'Smoke Moonsteel Threadblade', category: 'weapon',
@@ -64,7 +65,8 @@ const push = () => win?.webContents.send('market:changed', clone({ ...state, acc
 const market = {
   generation: 0, enabled: true, token: null, mutating: false,
   get user() { return state.user; },
-  set user(value) { state = { ...state, user: value, authenticated: !!value }; },
+  set user(value) { state = { ...state, user: value, authenticated: !!value,
+    canTrade: !!value?.inGameVerified && !value.envoyNameReverificationRequired }; },
   checkGeneration: MarketService.prototype.checkGeneration,
   acceptAccountResponse: MarketService.prototype.acceptAccountResponse,
   startPresence: async () => {},
@@ -98,7 +100,33 @@ const market = {
     if (pathname === `items/${item.slug}/arc-values`) return { data: { item: { slug: item.slug }, variantKind: 'standard', series: [] } };
     if (pathname === 'me/availability') return { data: { attributes: { status: 'ONLINE', inGame: true, inGameSource: 'overlay' } } };
     if (pathname === 'me/offers/summary') return { data: { pendingReceivedCount: 0, unreadDecisionCount: 0, alertCount: 0 } };
-    if (pathname === 'me/settings' && options.method === 'PATCH') return { data: { attributes: account } };
+    if (pathname === 'me/settings') return { data: { attributes: { ...account, avakotLinked: true } } };
+    if (['me/customization', 'me/trade-modal-prefs', 'auth/discord/status', 'auth/patreon/status'].includes(pathname)) {
+      return { data: { attributes: {} } };
+    }
+    if (pathname === 'me/verification/status' || pathname === 'me/verification/overkot') {
+      let overkotVerification;
+      if (pathname === 'me/verification/overkot') {
+        assert.equal(options.method, 'POST');
+        assert.deepEqual(options.body, {});
+        if (!observedEnvoy) {
+          overkotVerification = { state: 'NO_RECENT_OBSERVATION' };
+        } else if (observedEnvoy !== account.displayHandle) {
+          overkotVerification = { state: 'NAME_MISMATCH', resolvedName: observedEnvoy };
+        } else {
+          account.inGameVerified = true;
+          account.envoyNameReverificationRequired = false;
+          overkotVerification = { state: 'VERIFIED', resolvedName: observedEnvoy };
+        }
+      }
+      return { data: { id: account.id, type: 'verification-status', attributes: {
+        displayHandle: account.displayHandle, inGameVerified: account.inGameVerified, pendingVerification: null,
+        inGameVerifiedAt: account.inGameVerified ? new Date().toISOString() : null,
+        envoyNameReverificationRequired: !!account.envoyNameReverificationRequired,
+        inGameVerificationSource: account.inGameVerified && !account.envoyNameReverificationRequired ? 'OVERKOT' : null,
+        overkotVerification,
+      } } };
+    }
     unexpectedRoutes.push(route);
     throw new Error('Unimplemented fixture route: ' + route);
   },
@@ -257,7 +285,7 @@ app.whenReady().then(async () => {
     return thumbnail?.src === ${JSON.stringify(blade.imageUrl)} && thumbnail.complete && thumbnail.naturalWidth > 0
       && temper?.src === ${JSON.stringify(blade.possibleTempers[0].icon)} && temper.complete && temper.naturalWidth > 0;
   })()`), 'Sell from inventory decodes the protected weapon thumbnail and temper icon');
-  assert.equal(await frameEvaluate(`document.querySelectorAll('${bladeCard} summary .temper-icon-fallback').length`), 1);
+  assert.equal(await frameEvaluate(`document.querySelectorAll('${bladeCard} summary .temper-icon-fallback:not([hidden])').length`), 1);
   await evaluate('window.scrollTo({ top: 0, behavior: "instant" })');
   checks.push('Sell from inventory displays decoded protected item and temper artwork, with a placeholder for a temper without art');
   await capture('many-items-and-market-notice');
@@ -283,12 +311,29 @@ app.whenReady().then(async () => {
 
   market.generation++;
   market.token = 'inert-fixture-token';
-  state = { ...state, authenticated: true, canTrade: true, user: clone(account) };
+  state = { ...state, authenticated: true, canTrade: false, user: clone(account) };
   push();
   await until(() => evaluate('document.querySelector(".account-name")?.textContent.includes("SmokeEnvoy")'), 'authenticated redesign account after confirmed Market session');
-  await until(() => frameEvaluate('!document.querySelector(".inventory-list-item").disabled'), 'verified Market session enables inventory listing');
-  await evaluate('document.querySelector(".logo-link").click()');
-  await until(() => evaluate('location.pathname === "/" && !document.querySelector("iframe.inventory")'), 'leave inventory after sign-in');
+  await until(() => frameEvaluate('!!document.querySelector("#inventory-gate a")'), 'unverified account can open Market verification');
+  assert.equal(await frameEvaluate('document.querySelector(".inventory-list-item").disabled'), true);
+  await frameEvaluate('document.querySelector("#inventory-gate a").click()');
+  await until(() => evaluate('location.pathname === "/settings" && document.querySelector(".overkot-verification[aria-busy=false] .overkot-verification-result")?.textContent.includes("Open Soulframe")'),
+    'Market Settings checks Overkot automatically and waits for a live Envoy');
+  assert.equal(calls.filter(call => call.route === 'me/verification/overkot').length, 1);
+  assert.equal(state.canTrade, false);
+  observedEnvoy = account.displayHandle;
+  await evaluate('document.querySelector(".overkot-verification-actions button").click()');
+  await until(() => evaluate('document.querySelector(".verification-verified")?.textContent.includes("Overkot")'), 'manual retry verifies the linked Envoy');
+  assert.equal(calls.filter(call => call.route === 'me/verification/overkot').length, 2);
+  assert.equal(state.canTrade, true);
+  checks.push('inventory opens in-app verification, Settings checks once and a fresh Overkot observation verifies on retry without a forum request');
+  account.envoyNameReverificationRequired = true;
+  await win.loadURL(MARKET_ORIGIN + '/settings?section=verification');
+  await until(() => evaluate('document.querySelector(".verification-verified")?.textContent.includes("Overkot")'), 'a live matching Envoy verifies on the first automatic check');
+  assert.equal(calls.filter(call => call.route === 'me/verification/overkot').length, 3);
+  assert.equal(calls.some(call => call.route === 'me/verification/request' || call.action === 'website'), false);
+  assert.equal(state.canTrade, true);
+  checks.push('a matching live Envoy clears required re-verification automatically on opening Market Settings');
   await evaluate(`document.querySelector(${JSON.stringify(inventoryLink)}).click()`);
   await until(() => evaluate('!!document.querySelector("iframe.inventory")?.contentDocument?.querySelector(".inventory-list-item")'), 'mount inventory after sign-in is already complete');
   await until(() => frameEvaluate('!document.querySelector(".inventory-list-item").disabled'), 'existing Market session reaches newly mounted inventory without a new state event');

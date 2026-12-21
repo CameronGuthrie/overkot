@@ -3,6 +3,7 @@
 // The bundled website gets a JSON API, never the desktop integration key or
 // session token. IPC must restrict this entry point to the local Market frame.
 const MAX_BODY_BYTES = 256 * 1024;
+const OVERKOT_VERIFICATION = '/me/verification/overkot';
 const { imageUrl: gameImageUrl } = require('./gameDataImages');
 const SECRET_KEYS = new Set(['token', 'sessiontoken', 'accesstoken', 'refreshtoken', 'idtoken', 'devicecode',
   'clientsecret', 'secret', 'apikey', 'xapikey', 'xinternalapikey', 'apisecret', 'authorization', 'cookie', 'setcookie',
@@ -18,7 +19,7 @@ const ROUTES = [
   ['GET', /^\/envoys(?:\/[^/]+(?:\/(?:listings|history))?)?$/],
   ['GET', /^\/me(?:\/(?:settings|reports|customization|trade-modal-prefs|availability|blocks|offers(?:\/summary)?|listings(?:\/history)?|verification\/status))?$/],
   ['PATCH', /^\/me\/(?:settings|password|email|avatar|name-color|trade-modal-prefs|availability)$/],
-  ['POST', /^\/me\/(?:activity|presence|blocks|offers|listings(?:\/bulk|\/[^/]+\/refresh)?|verification\/request)$/],
+  ['POST', /^\/me\/(?:activity|presence|blocks|offers|listings(?:\/bulk|\/[^/]+\/refresh)?|verification\/(?:request|overkot))$/],
   ['PATCH', /^\/me\/(?:listings|offers)\/[^/]+$/],
   ['DELETE', /^\/me\/(?:blocks\/[^/]+|listings\/[^/]+\/history|verification)$/],
   ['POST', /^\/(?:upvotes|reports|store\/checkout)$/],
@@ -65,6 +66,10 @@ function validateRequest(input) {
       parsedBody = JSON.parse(serialized);
       if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) throw new Error('Expected object');
     } catch { throw fault('VALIDATION_FAILED', 'Choose a valid JSON request of up to 256 KB.'); }
+  }
+  // Market resolves the Envoy from the signed-in owner's linked Overkot presence.
+  if (route === OVERKOT_VERIFICATION && (path !== pathname || Object.keys(parsedBody ?? {}).length)) {
+    throw fault('VALIDATION_FAILED', 'Overkot verification does not accept account or character details.');
   }
   return { route: path.slice(4), pathname: route, method, body: parsedBody };
 }
@@ -138,6 +143,9 @@ async function requestMarketFrontend(market, input) {
     }
     checkSession();
     const token = market.token;
+    if (request.pathname === OVERKOT_VERIFICATION && !token) {
+      throw fault('SIGN_IN_REQUIRED', 'Sign in to Avakot Market to verify your Envoy name.', 401);
+    }
     const body = await market.request(request.route, { method: request.method, ...(request.body ? { body: request.body } : {}) });
     checkSession();
     if (request.method === 'GET' && request.pathname === '/me') {
