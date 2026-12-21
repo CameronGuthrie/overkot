@@ -237,6 +237,23 @@
     "focusSettingsHint": "Змініть сполучення в розділі «Параметри → Гарячі клавіші».",
     "tourAppVisibilityBody": "Натисніть {shortcut}, щоб показати або приховати накладку. Це сполучення та клавішу взаємодії можна змінити в розділі «Параметри → Гарячі клавіші»."
   },
+  "vi": {
+    "dungeonMapBackgroundFill": "Tùy chỉnh nền bản đồ hầm ngục",
+    "dungeonMapBackgroundColor": "Màu nền",
+    "settingsCompactDungeonMap": "Bản đồ hầm ngục thu gọn",
+    "settingsExpandedDungeonMap": "Bản đồ hầm ngục mở rộng",
+    "settingsHotkeys": "Phím tắt",
+    "settingsToggleWidgets": "Hiện hoặc ẩn widget",
+    "settingsWidgetHotkeyHint": "Phím tắt của widget chỉ hoạt động khi bạn bật widget đó. Phím điều khiển bản đồ áp dụng cho bản đồ đang mở.",
+    "settingsMapSizeHotkey": "Mở rộng hoặc thu gọn bản đồ",
+    "settingsClearHotkey": "Xóa",
+    "settingsHotkeyUnbound": "Chưa gán",
+    "settingsAssignedHotkey": "Phím này đã được gán cho {action}.",
+    "settingsHiddenWeaponHint": "Màu xanh lam nhạt đánh dấu những vũ khí mà game xem là đã nhặt hoặc đang ẩn với bạn.",
+    "focusTrayHint": "Mở Overkot từ khay hệ thống, rồi chọn phím tắt khác trong Cài đặt → Phím tắt.",
+    "focusSettingsHint": "Đổi phím tắt trong Cài đặt → Phím tắt.",
+    "tourAppVisibilityBody": "Nhấn {shortcut} để hiện hoặc ẩn Overlay. Bạn có thể đổi phím này và phím tương tác trong Cài đặt → Phím tắt."
+  },
   "zh": {
     "dungeonMapBackgroundFill": "自定义地牢地图背景",
     "dungeonMapBackgroundColor": "背景颜色",

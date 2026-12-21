@@ -83,6 +83,12 @@
     "settingsOverlayInteractionPersistentHint": "Накладка залишається інтерактивною, доки ви знову не натиснете сполучення клавіш для взаємодії.",
     "overlayInteractionReminder": "Накладка інтерактивна. Натисніть {shortcut}, щоб зняти фокус."
   },
+  "vi": {
+    "settingsWidgetClickThroughHint": "Khi chơi, chuột đi xuyên qua cả widget gắn trên thanh và widget nổi. Nhấn phím tắt tương tác để nhấp vào widget hoặc thanh cạnh màn hình.",
+    "settingsOverlayInteractionPersistent": "Duy trì tương tác với Overlay",
+    "settingsOverlayInteractionPersistentHint": "Overlay tiếp tục nhận thao tác cho đến khi bạn nhấn lại phím tắt tương tác.",
+    "overlayInteractionReminder": "Overlay đang nhận thao tác. Nhấn {shortcut} để quay lại game."
+  },
   "zh": {
     "settingsWidgetClickThroughHint": "鼠标点击会穿过已停靠或浮动的小组件，直接传给游戏。要点击小组件或屏幕边缘栏，请按交互快捷键。",
     "settingsOverlayInteractionPersistent": "保持叠加层可交互",
