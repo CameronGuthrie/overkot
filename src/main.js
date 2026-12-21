@@ -641,6 +641,7 @@ function refreshGameData({ force = false } = {}) {
     // per-asset backoff has been cleared, even if other catalogues are slow.
     if (result.updated || force) broadcastMapTilesUpdated({ ...dataManager.getInfo(), reload: force });
     const assets = assetRefresh ? await assetRefresh : { failed: [], updated: false };
+    const languageCurrent = !force || !services.dataOrigin || await downloadLanguage(config.get('language', 'en'), { force });
     for (const module of ['temper-tracker', 'build-exporter', 'wolf-training']) {
       if (config.get('widgetVisibility', {})[module] || module === 'temper-tracker' && (config.get('widgetVisibility', {}).daily || config.get('widgetVisibility', {}).market)) await refreshModuleData(module);
     }
@@ -657,7 +658,7 @@ function refreshGameData({ force = false } = {}) {
       if (mapWindow && !mapWindow.isDestroyed()) mapWindow.webContents.send('map-language-updated', locale);
     }
     pushStateToRenderer();
-    return { status: result.error ? 'error' : assets.failed.length ? 'partial' : result.updated || assets.updated ? 'updated' : 'current' };
+    return { status: result.error ? 'error' : assets.failed.length || !languageCurrent ? 'partial' : result.updated || assets.updated ? 'updated' : 'current' };
   })().catch(error => { log('DATA', error.message); return { status: 'error' }; }).finally(() => { dataRefreshPromise = null; });
   return dataRefreshPromise;
 }

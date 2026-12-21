@@ -198,6 +198,21 @@ test('fallback revalidation uses HTTP validators and refreshes derived names aft
   assert.ok(f.requests.every(request => request.url.endsWith('/Languages_fr.json')));
 });
 
+test('manual game data refresh revalidates the selected language before its cache expires', async t => {
+  const f = fixture(t);
+  const weapon = '/SF/Language/Weapons/SinecureHammerAndBoardMeleeWeaponName';
+  f.control.response.data = JSON.stringify({ [weapon]: 'Nazilk-Urytes-III' });
+  assert.equal(await f.api.downloadLanguage('en'), true);
+  f.control.response = { status: 200, headers: { etag: '"updated"' }, data: JSON.stringify({ [weapon]: 'Nasilk-Urytes-III' }) };
+  assert.equal(await f.api.downloadLanguage('en'), true);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.api.loadLanguageData('en')[weapon], 'Nazilk-Urytes-III');
+  assert.equal(await f.api.downloadLanguage('en', { force: true }), true);
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests[1].options.headers['If-None-Match'], '"initial"');
+  assert.equal(f.api.loadLanguageData('en')[weapon], 'Nasilk-Urytes-III');
+});
+
 test('new locale variants fetch the matching full dictionary when the compact feed lacks a pack', async t => {
   const f = fixture(t);
   const { protectedUrl } = require('../src/modules/gameDataAccess');

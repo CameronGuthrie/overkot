@@ -63,16 +63,21 @@ function _log(...args) {
  * Revalidate a single language JSON. Writes to lang/<code>.json.
  * Returns true on success, false on failure.
  */
-async function downloadLanguage(locale) {
+async function downloadLanguage(locale, { force = false } = {}) {
   if (!LANGUAGE_BASE) return false;
   locale = normalizeLocale(locale);
-  if (languageDownloads.has(locale)) return languageDownloads.get(locale);
-  const task = refreshLanguage(locale).finally(() => languageDownloads.delete(locale));
-  languageDownloads.set(locale, task);
+  const pending = languageDownloads.get(locale);
+  if (pending) {
+    if (!force || pending.force) return pending.task;
+    await pending.task;
+    return downloadLanguage(locale, { force });
+  }
+  const task = refreshLanguage(locale, force).finally(() => languageDownloads.delete(locale));
+  languageDownloads.set(locale, { task, force });
   return task;
 }
 
-async function refreshLanguage(locale) {
+async function refreshLanguage(locale, force) {
   const { LANG_DIR } = require('./appPaths');
   const url = `${LANGUAGE_BASE}/Languages_${locale}.json`;
   const dest = path.join(LANG_DIR, `${locale}.json`);
@@ -80,7 +85,7 @@ async function refreshLanguage(locale) {
   let meta = {};
   try {
     try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch {}
-    if (meta.url === url && Date.now() < meta.nextCheck && meta.nextCheck <= Date.now() + 24 * 60 * 60 * 1000) {
+    if (!force && meta.url === url && Date.now() < meta.nextCheck && meta.nextCheck <= Date.now() + 24 * 60 * 60 * 1000) {
       return fs.existsSync(dest);
     }
     const headers = { 'Accept-Encoding': 'gzip, deflate, br' };
