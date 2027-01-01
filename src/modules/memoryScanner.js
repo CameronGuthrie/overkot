@@ -183,7 +183,12 @@ class MemoryScanner {
 
   async _scanMemoryWindows(pid, extended) {
     const candidates = [];
-    const maxRegionMB = extended ? 64 : 4;
+    // The session string always lands in a small heap region here, and a 4MB
+    // scan finds it in ~7s. The old "extended" 64MB mode took over 60s on large
+    // game processes and was killed by the timeout below, discarding every nonce
+    // it had already found, so the scanner never connected. Keep each Windows
+    // scan fast and frequent instead; `extended` only relaxes the timeout.
+    const maxRegionMB = 4;
 
     // Run the build-time helper directly from the installed resources.
     if (!(await this._ensureScannerExe())) {
